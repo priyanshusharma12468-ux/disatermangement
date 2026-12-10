@@ -1,90 +1,97 @@
-import React, { useState } from 'react';
-import Header from './components/layout/Header';
-import BottomNav from './components/layout/BottomNav';
+import React from 'react';
+import { Routes, Route, useNavigate } from 'react-router-dom';
+
+import AppLayout from './components/layout/AppLayout';
+import RequireAuth from './components/layout/RequireAuth';
+import NotFoundPage from './components/layout/NotFoundPage';
+
 import Dashboard from './components/dashboard/Dashboard';
-import EmergencySOSView from './components/sos/EmergencySOSView';
 import DisasterMap from './components/map/DisasterMap';
+import AlertsPage from './components/alerts/AlertsPage';
+import SheltersPage from './components/shelters/SheltersPage';
+import HospitalsPage from './components/hospitals/HospitalsPage';
+import ContactsPage from './components/contacts/ContactsPage';
+import ReportIncidentPage from './components/report/ReportIncidentPage';
+import SafetyGuidesPage from './components/resources/SafetyGuidesPage';
+import AboutPage from './components/about/AboutPage';
+import EmergencySOSView from './components/sos/EmergencySOSView';
+import AuthPage from './components/auth/AuthPage';
+
+import RiskScorePage from './components/risk/RiskScorePage';
+import ActivityPage from './components/activity/ActivityPage';
+
+import { useAuth } from './context/AuthContext';
+import { useAlerts } from './context/AlertsContext';
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState('home');
+  const navigate = useNavigate();
+  const { currentUser, userCoords, geoStatus, requestUserLocation } = useAuth();
+  const { openSOS } = useAlerts();
 
-  const [userCoords, setUserCoords] = useState(null);
+  const onNavigate = (tab) => {
+    const routes = {
+      home: '/',
+      map: '/map',
+      contacts: '/services/contacts',
+      hospitals: '/services/hospitals',
+      shelters: '/services/shelters',
+      resources: '/services/resources',
+      alerts: '/operations/alerts',
+      report: '/operations/report',
+      'risk-score': '/risk-score',
+      activity: '/activity',
+      about: '/about',
+      sos: '/sos',
+    };
 
-  const handleUseMyLocation = () => {
-    if (navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          const coords = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-          setUserCoords(coords);
-        },
-        () => {
-          alert("Using default location: Sector 17, Chandigarh, India");
-          setUserCoords({ lat: 30.7333, lng: 76.7794 });
-        }
-      );
-    } else {
-      setUserCoords({ lat: 30.7333, lng: 76.7794 });
+    const targetPath = routes[tab] || `/${tab}`;
+
+    if (!currentUser && tab !== 'home' && tab !== 'about') {
+      navigate('/login', { state: { from: { pathname: targetPath } } });
+      return;
     }
+
+    navigate(targetPath);
+  };
+
+  const handleOpenSOS = () => {
+    if (!currentUser) {
+      navigate('/login', { state: { from: { pathname: '/sos' } } });
+      return;
+    }
+    openSOS();
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-800 flex flex-col justify-between selection:bg-red-500/10 selection:text-red-600 pb-16 md:pb-0">
-      <div>
-        <Header
-          activeTab={activeTab}
-          onTabChange={setActiveTab}
-          onOpenSOS={() => setActiveTab('sos')}
-          onOpenAuth={() => {}}
-          unreadNotifCount={0}
-          onOpenNotifications={() => {}}
-        />
+    <Routes>
+      <Route path="/" element={<AppLayout />}>
+        
+        <Route index element={<Dashboard onNavigate={onNavigate} onOpenSOS={handleOpenSOS} userCoords={userCoords} geoStatus={geoStatus} onUseMyLocation={requestUserLocation} />} />
 
-        <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
-          {activeTab === 'home' && (
-            <div className="animate-fade-up">
-              <Dashboard
-                onNavigate={setActiveTab}
-                onOpenSOS={() => setActiveTab('sos')}
-                userCoords={userCoords}
-                onUseMyLocation={handleUseMyLocation}
-              />
-            </div>
-          )}
+        <Route path="map" element={<RequireAuth><DisasterMap userCoords={userCoords} geoStatus={geoStatus} onUseMyLocation={requestUserLocation} /></RequireAuth>} />
+        <Route path="risk-score" element={<RequireAuth><RiskScorePage userCoords={userCoords} geoStatus={geoStatus} onUseMyLocation={requestUserLocation} /></RequireAuth>} />
 
-          {activeTab === 'map' && (
-            <div className="animate-fade-up">
-              <DisasterMap
-                userCoords={userCoords}
-                onUseMyLocation={handleUseMyLocation}
-              />
-            </div>
-          )}
+        <Route path="services">
+          <Route path="contacts" element={<RequireAuth><ContactsPage /></RequireAuth>} />
+          <Route path="hospitals" element={<RequireAuth><HospitalsPage onNavigate={onNavigate} /></RequireAuth>} />
+          <Route path="shelters" element={<RequireAuth><SheltersPage onNavigate={onNavigate} /></RequireAuth>} />
+          <Route path="resources" element={<RequireAuth><SafetyGuidesPage /></RequireAuth>} />
+        </Route>
 
-          {activeTab === 'sos' && (
-            <div className="animate-fade-up">
-              <EmergencySOSView />
-            </div>
-          )}
+        <Route path="operations">
+          <Route path="alerts" element={<RequireAuth><AlertsPage onNavigate={onNavigate} /></RequireAuth>} />
+          <Route path="report" element={<RequireAuth><ReportIncidentPage /></RequireAuth>} />
+        </Route>
 
-        </main>
-      </div>
+        <Route path="activity" element={<RequireAuth><ActivityPage onNavigate={onNavigate} onOpenSOS={handleOpenSOS} /></RequireAuth>} />
+        <Route path="sos" element={<RequireAuth><EmergencySOSView /></RequireAuth>} />
 
-      <footer className="text-center py-6 text-xs text-slate-400 border-t border-slate-200/80 bg-white mt-8">
-        <div className="max-w-7xl mx-auto px-4 space-y-1">
-          <p className="font-bold text-slate-600">
-            🛡️ SAFER — Disaster Management & Emergency Response Platform
-          </p>
-          <p className="font-medium text-slate-400">
-            Civic-Tech Emergency System &nbsp;·&nbsp; Emergency Hotline: <strong className="text-red-600 font-bold">112</strong>
-          </p>
-        </div>
-      </footer>
+        <Route path="about" element={<AboutPage onNavigate={onNavigate} />} />
+        <Route path="login" element={<AuthPage />} />
+        <Route path="auth" element={<AuthPage />} />
 
-      <BottomNav
-        activeTab={activeTab}
-        onTabChange={setActiveTab}
-        onOpenSOS={() => setActiveTab('sos')}
-      />
-    </div>
+        <Route path="*" element={<NotFoundPage />} />
+      </Route>
+    </Routes>
   );
 }

@@ -1,11 +1,9 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   Siren, 
   CheckCircle, 
   AlertTriangle, 
   Building2, 
-  Cross, 
-  FileEdit, 
   ArrowRight, 
   Users, 
   MapPin, 
@@ -17,218 +15,257 @@ import {
   Wind,
   Droplets,
   ShieldAlert,
-  Radio,
-  RefreshCw
+  RefreshCw,
+  Search,
+  FileEdit,
+  HeartPulse
 } from 'lucide-react';
+import workflowApi, { NEARBY_RADIUS_METERS } from '../../services/workflowApi';
+import { useAuth } from '../../context/AuthContext';
 
-const STATIC_STATS = {
-  activeIncidents: 14,
-  warnings: 6,
-  safeZones: 48,
-  peopleAssisted: 12450,
-  userLocation: 'Sector 17, Chandigarh, India'
-};
-
-const STATIC_ALERTS = [
-  {
-    id: 'alt-1',
-    title: 'Flash Flood Warning - Low-lying Areas',
-    location: 'Sector 17, Chandigarh (2.4 km away)',
-    time: '10 mins ago',
-    severity: 'High Risk'
-  },
-  {
-    id: 'alt-2',
-    title: 'Severe Thunderstorm & Wind Advisory',
-    location: 'Mohali & Panchkula Region',
-    time: '25 mins ago',
-    severity: 'Medium Risk'
-  },
-  {
-    id: 'alt-3',
-    title: 'Traffic & Route Diversion Advisory',
-    location: 'Himalayan Expressway Bypass',
-    time: '1 hour ago',
-    severity: 'Moderate Risk'
-  }
-];
-
-const INDIAN_CITIES = {
-  "Delhi": { state: "Delhi", temp: 32, feelsLike: 35, condition: "Partly Cloudy", humidity: "62%", wind: "14 km/h", rain: "0 mm", warning: { level: "YELLOW ALERT", title: "Heat & Air Quality Advisory", advisory: "Warm conditions expected. Keep hydration levels optimal and monitor local alerts.", badgeColor: "bg-amber-100 text-amber-800 border-amber-300" } },
-  "Mumbai": { state: "Maharashtra", temp: 29, feelsLike: 33, condition: "High Humidity & Coastal Breeze", humidity: "78%", wind: "22 km/h", rain: "5 mm", warning: { level: "ORANGE ALERT", title: "High Tide & Coastal Squall Warning", advisory: "Squally weather likely along the coast. Fishermen advised not to venture into deep waters.", badgeColor: "bg-orange-100 text-orange-800 border-orange-300" } },
-  "Chandigarh": { state: "Punjab/HR", temp: 28, feelsLike: 30, condition: "Heavy Rain", humidity: "82%", wind: "28 km/h", rain: "45 mm", warning: { level: "RED ALERT", title: "Heavy Inundation & Flash Flood Threat", advisory: "Heavy rainfall in catchment areas. Stay indoors and avoid waterlogged underpasses.", badgeColor: "bg-red-100 text-red-800 border-red-300" } },
-  "Chennai": { state: "Tamil Nadu", temp: 31, feelsLike: 36, condition: "Scattered Showers", humidity: "75%", wind: "18 km/h", rain: "12 mm", warning: { level: "YELLOW ALERT", title: "Moderate Rain Forecast", advisory: "Localized waterlogging possible in vulnerable low-lying regions.", badgeColor: "bg-amber-100 text-amber-800 border-amber-300" } },
-  "Kolkata": { state: "West Bengal", temp: 30, feelsLike: 34, condition: "Thunderstorms", humidity: "80%", wind: "20 km/h", rain: "18 mm", warning: { level: "ORANGE ALERT", title: "Thunderstorm with Lightning", advisory: "Take shelter in safe structures during lightning activity.", badgeColor: "bg-orange-100 text-orange-800 border-orange-300" } }
-};
-
-function InlineIMDWeatherWidget() {
-  const [selectedCity, setSelectedCity] = useState("Chandigarh");
+function InlineIMDWeatherWidget({ userCoords, geoStatus }) {
+  const { selectedPlace, setSelectedPlace, requestUserLocation } = useAuth();
+  const [point, setPoint] = useState(null);
+  const [placeName, setPlaceName] = useState('My live location');
+  const [search, setSearch] = useState('');
+  const [searchError, setSearchError] = useState('');
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [liveWeather, setLiveWeather] = useState(null);
 
-  const cityData = INDIAN_CITIES[selectedCity] || INDIAN_CITIES["Chandigarh"];
-
-  const handleRefresh = () => {
+  const fetchWeather = async (coords, label) => {
+    if (!coords) return;
     setIsRefreshing(true);
-    setTimeout(() => setIsRefreshing(false), 400);
+    try {
+      const res = await workflowApi.fetchRealWeather(coords.lat, coords.lng);
+      if (!res.success) throw new Error('Weather data is temporarily unavailable.');
+      setLiveWeather(res);
+      setPoint(coords);
+      setPlaceName(label);
+    } catch {
+      setSearchError('Weather data is temporarily unavailable. Please try again.');
+    } finally {
+      setIsRefreshing(false);
+    }
   };
 
+  useEffect(() => {
+    if (selectedPlace?.coords) fetchWeather(selectedPlace.coords, selectedPlace.name);
+  }, [selectedPlace?.coords?.lat, selectedPlace?.coords?.lng, selectedPlace?.name]);
+
+  useEffect(() => {
+    if (!selectedPlace && geoStatus === 'success' && userCoords) fetchWeather(userCoords, 'My live location');
+  }, [selectedPlace, geoStatus, userCoords?.lat, userCoords?.lng]);
+
+  const searchPlace = async (event) => {
+    event.preventDefault();
+    if (!search.trim()) return;
+    setIsRefreshing(true);
+    setSearchError('');
+    try {
+      const photonParams = new URLSearchParams({ q: search.trim(), limit: '5', lang: 'en' });
+      let place = null;
+      try {
+        const response = await fetch(`https://photon.komoot.io/api/?${photonParams}`, { signal: AbortSignal.timeout(8000) });
+        if (response.ok) {
+          const result = await response.json();
+          const feature = result.features?.find((item) => item.properties?.countrycode === 'in');
+          if (feature) {
+            const [lng, lat] = feature.geometry.coordinates;
+            place = { lat, lng, label: [feature.properties.name, feature.properties.state, feature.properties.country].filter(Boolean).join(', ') };
+          }
+        }
+      } catch { /* Try the secondary geocoder below. */ }
+      if (!place) {
+        const params = new URLSearchParams({ format: 'jsonv2', limit: '1', countrycodes: 'in', q: search.trim() });
+        const response = await fetch(`https://nominatim.openstreetmap.org/search?${params}`, { signal: AbortSignal.timeout(8000) });
+        if (!response.ok) throw new Error('Location search failed. Try again in a moment.');
+        const [result] = await response.json();
+        if (!result) throw new Error('No matching place found in India.');
+        place = { lat: Number(result.lat), lng: Number(result.lon), label: result.display_name.split(',').slice(0, 2).join(', ') };
+      }
+      setSelectedPlace({ coords: { lat: Number(place.lat), lng: Number(place.lng) }, name: place.label || search.trim() });
+      setSearch('');
+      setIsRefreshing(false);
+    } catch (error) { setSearchError(error.message || 'Unable to find this location.'); setIsRefreshing(false); }
+  };
+
+  const displayTemp = liveWeather?.success ? liveWeather.temp : '—';
+  const displayHumidity = liveWeather?.success ? liveWeather.humidity : '—';
+  const displayWind = liveWeather?.success ? liveWeather.wind : '—';
+  const weatherLabel = ({0:'Clear sky',1:'Mainly clear',2:'Partly cloudy',3:'Overcast',45:'Fog',48:'Depositing rime fog',51:'Light drizzle',53:'Drizzle',55:'Heavy drizzle',61:'Light rain',63:'Rain',65:'Heavy rain',71:'Light snow',80:'Rain showers',81:'Showers',82:'Heavy showers',95:'Thunderstorm',96:'Thunderstorm with hail',99:'Severe thunderstorm'})[liveWeather?.weatherCode] || 'Current conditions';
+
   return (
-    <div className="bg-white rounded-3xl border border-slate-200 shadow-sm h-full flex flex-col overflow-hidden">
-      <div className="flex items-center justify-between p-4 border-b border-slate-100 shrink-0">
-        <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-md shadow-blue-500/20">
-            <Radio size={15} className="animate-pulse" />
-          </div>
-          <div>
-            <h3 className="font-black text-xs text-slate-900">IMD Weather & Cyclone Radar Engine</h3>
-            <p className="text-[10px] text-slate-400 font-medium">India Meteorological Dept Telemetry</p>
+    <section className="rounded-3xl bg-white border border-slate-200 shadow-sm h-full overflow-hidden flex flex-col">
+      <header className="p-5 border-b border-slate-100">
+        <div className="flex items-start justify-between gap-3">
+          <div><p className="text-xs font-semibold text-slate-500">Live weather outlook</p><h3 className="mt-1 text-lg font-bold text-slate-950">{placeName}</h3></div>
+          <div className="flex gap-2">
+            {selectedPlace && <button type="button" onClick={() => { setSelectedPlace(null); if (geoStatus !== 'success') requestUserLocation(); }} className="rounded-lg border border-slate-200 px-2.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50">Use my location</button>}
+            <button type="button" onClick={() => fetchWeather(point || userCoords, placeName)} disabled={isRefreshing || (!point && geoStatus !== 'success')} className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-50 disabled:opacity-40" aria-label="Refresh weather"><RefreshCw size={16} className={isRefreshing ? 'animate-spin' : ''} /></button>
           </div>
         </div>
+        <form onSubmit={searchPlace} className="mt-4 flex gap-2">
+          <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search a place in India" className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100" />
+          <button type="submit" disabled={isRefreshing} className="rounded-xl bg-slate-950 px-3.5 text-white hover:bg-slate-800 disabled:opacity-50" aria-label="Search location"><Search size={16} /></button>
+        </form>
+        {searchError && <p className="mt-2 text-xs text-red-700">{searchError}</p>}
+      </header>
 
-        <div className="flex items-center gap-1.5 shrink-0">
-          <MapPin size={12} className="text-blue-600" />
-          <select
-            value={selectedCity}
-            onChange={(e) => setSelectedCity(e.target.value)}
-            className="bg-slate-50 text-slate-800 text-[11px] font-bold py-1.5 px-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500/20 max-w-[130px]"
-          >
-            {Object.keys(INDIAN_CITIES).map((c) => (
-              <option key={c} value={c}>
-                {c} ({INDIAN_CITIES[c].state})
-              </option>
-            ))}
-          </select>
-          <button
-            onClick={handleRefresh}
-            className="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl transition"
-            title="Refresh Live Weather"
-          >
-            <RefreshCw size={12} className={isRefreshing ? 'animate-spin text-blue-600' : ''} />
-          </button>
-        </div>
-      </div>
-
-      <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100 shrink-0">
+      <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200/80 shrink-0">
         <div>
-          <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider block">Current Temperature</span>
+            <span className="text-xs uppercase font-bold text-slate-500 tracking-wider block">Current temperature</span>
           <div className="flex items-baseline gap-2 mt-0.5">
-            <span className="text-4xl font-black text-slate-900">{cityData.temp}°C</span>
-            <span className="text-xs text-slate-500 font-semibold">Feels like {cityData.feelsLike}°C</span>
+            <span className="text-5xl font-bold tracking-tight text-slate-950">{liveWeather?.success ? `${displayTemp}°` : '—'}<span className="text-2xl">C</span></span>
           </div>
-          <p className="text-[11px] text-blue-600 font-bold mt-0.5">📍 {selectedCity}, India</p>
+            <p className="text-sm text-blue-700 font-bold mt-1">{weatherLabel}</p>
         </div>
 
-        <div className="space-y-1.5 text-right text-xs">
-          <div className="flex items-center gap-1.5 justify-end text-slate-600">
+        <div className="space-y-2 text-right text-sm">
+          <div className="flex items-center gap-1.5 justify-end text-slate-700 font-semibold">
             <Droplets size={13} className="text-blue-500" />
-            <span>Humid: <strong className="text-slate-900">{cityData.humidity}</strong></span>
+            <span>Humidity <strong className="text-slate-900 font-bold">{displayHumidity}</strong></span>
           </div>
-          <div className="flex items-center gap-1.5 justify-end text-slate-600">
+          <div className="flex items-center gap-1.5 justify-end text-slate-700 font-semibold">
             <Wind size={13} className="text-cyan-600" />
-            <span>Wind: <strong className="text-slate-900">{cityData.wind}</strong></span>
+            <span>Wind <strong className="text-slate-900 font-bold">{displayWind}</strong></span>
           </div>
-          <div className="flex items-center gap-1.5 justify-end text-slate-600">
+          <div className="flex items-center gap-1.5 justify-end text-slate-700 font-semibold">
             <CloudRain size={13} className="text-indigo-600" />
-            <span>Rain: <strong className="text-slate-900">{cityData.rain}</strong></span>
+            <span>Rain now <strong className="text-slate-900 font-bold">{liveWeather?.success ? liveWeather.rain : '—'}</strong></span>
           </div>
         </div>
       </div>
 
-      <div className="p-4 flex flex-col flex-1">
-        <div className="flex items-start justify-between gap-2 mb-2">
-          <span className={`text-[10px] font-black uppercase px-2.5 py-0.5 rounded-md border ${cityData.warning.badgeColor}`}>
-            {cityData.warning.level}
-          </span>
-          <ShieldAlert size={18} className="text-amber-500 shrink-0" />
+      <div className="p-4 flex flex-col flex-1 justify-between">
+          <div className="space-y-2">
+          <div className="flex items-start justify-between gap-2">
+            <span className="text-xs font-semibold text-slate-600">Forecast · next 24 hours</span>
+          </div>
+
+          <p className="text-sm text-slate-700 font-medium leading-relaxed">
+            {liveWeather?.success ? `${liveWeather.precipitationProbability}% peak rain chance · ${liveWeather.forecastRain} mm forecast precipitation. Forecast values are model estimates.` : geoStatus === 'locating' ? 'Getting your live location…' : 'Live forecast unavailable. Allow location access or search a place.'}
+          </p>
         </div>
 
-        <h4 className="font-extrabold text-sm text-slate-900 mb-1">{cityData.warning.title}</h4>
-        <p className="text-xs text-slate-500 font-medium leading-relaxed flex-1">
-          {cityData.warning.advisory}
-        </p>
-
-        <div className="flex items-center justify-between text-[10px] font-bold text-slate-400 pt-2.5 mt-2 border-t border-slate-100">
-          <span>Official IMD Satellite Telemetry • Live Sensor Sync</span>
-          <span className="text-emerald-600 font-extrabold flex items-center gap-1">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-            Active Grid Sync
-          </span>
+        <div className="flex items-center justify-between text-xs font-medium text-slate-500 pt-3 mt-2 border-t border-slate-200/80">
+          <span>Open-Meteo · {point ? `${point.lat.toFixed(2)}, ${point.lng.toFixed(2)}` : 'no location'}</span>
+          <a href="https://mausam.imd.gov.in/" target="_blank" rel="noreferrer" className="font-semibold text-blue-700 hover:underline">Official IMD updates</a>
         </div>
       </div>
-    </div>
+    </section>
   );
 }
 
-export default function Dashboard({ onNavigate, onOpenSOS, userCoords, onUseMyLocation }) {
-  const riskInfo = {
-    level: "HIGH",
-    score: 84,
-    color: "text-red-600",
-    bgColor: "bg-red-100"
-  };
+export default function Dashboard({ onNavigate, onOpenSOS, userCoords, geoStatus }) {
+  const { selectedPlace } = useAuth();
+  const nearbyCoords = selectedPlace?.coords || userCoords;
+  const hasNearbyLocation = !!selectedPlace?.coords || geoStatus === 'success';
+  const [areaWeather, setAreaWeather] = useState(null);
+  const [nearbyTotals, setNearbyTotals] = useState(null);
+  const [stats, setStats] = useState(workflowApi.getWorkflowStats());
+  const [recentAlerts, setRecentAlerts] = useState(workflowApi.getAlerts().slice(0, 3));
+
+  useEffect(() => {
+    const unsub = workflowApi.subscribe(() => {
+      setStats(workflowApi.getWorkflowStats());
+      setRecentAlerts(workflowApi.getAlerts().slice(0, 3));
+    });
+    return () => unsub();
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    if (hasNearbyLocation && nearbyCoords) {
+      workflowApi.fetchRealWeather(nearbyCoords.lat, nearbyCoords.lng).then((result) => { if (active) setAreaWeather(result); });
+      Promise.all([
+        workflowApi.fetchNearbyPlaces('shelter', nearbyCoords.lat, nearbyCoords.lng, NEARBY_RADIUS_METERS),
+        workflowApi.fetchNearbyPlaces('hospital', nearbyCoords.lat, nearbyCoords.lng, NEARBY_RADIUS_METERS),
+      ]).then(([shelters, hospitals]) => { if (active) setNearbyTotals({ shelters: shelters.success ? shelters.places.length : null, hospitals: hospitals.success ? hospitals.places.length : null }); });
+    }
+    return () => { active = false; };
+  }, [hasNearbyLocation, nearbyCoords?.lat, nearbyCoords?.lng]);
 
   return (
     <div className="space-y-6">
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-        
-        <div className="lg:col-span-7 relative rounded-3xl overflow-hidden shadow-lg min-h-[340px] flex flex-col justify-between p-6 sm:p-8 bg-slate-900 text-white">
+
+        <div className="lg:col-span-7 relative rounded-3xl overflow-hidden shadow-xl min-h-[390px] flex flex-col justify-between p-6 sm:p-9 bg-slate-900 text-white">
           <div 
-            className="absolute inset-0 bg-cover bg-center opacity-75 transition-transform duration-700 hover:scale-105"
+            className="absolute inset-0 bg-cover bg-center opacity-70 transition-transform duration-700 hover:scale-105"
             style={{ 
               backgroundImage: `url('https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=1600&q=80')` 
             }}
           />
-          <div className="absolute inset-0 bg-gradient-to-r from-slate-950/85 via-slate-900/65 to-transparent" />
+          <div className="absolute inset-0 bg-gradient-to-r from-slate-950/90 via-slate-900/70 to-transparent" />
 
-          <div className="relative z-10 self-end bg-white/90 backdrop-blur-md text-slate-800 p-3 px-4 rounded-2xl shadow-xl border border-white/40 max-w-xs flex items-center gap-3">
-            <div className={`w-9 h-9 rounded-xl ${riskInfo.bgColor} flex items-center justify-center shrink-0`}>
-              <Shield size={18} className={riskInfo.color} />
+          <div 
+            onClick={() => onNavigate('risk-score')}
+            role="button" tabIndex={0} onKeyDown={(event) => event.key === 'Enter' && onNavigate('risk-score')}
+            className="relative z-10 self-end glass-card-hover bg-white/95 backdrop-blur-md text-slate-800 p-4 px-5 rounded-2xl shadow-xl border border-white max-w-sm flex items-center gap-4 cursor-pointer group focus:outline-none focus:ring-4 focus:ring-blue-300"
+          >
+            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center shrink-0">
+              <Shield size={19} />
             </div>
             <div>
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[10px] font-black uppercase tracking-wider text-slate-500">YOUR AREA RISK</span>
-                <button
-                  onClick={onUseMyLocation}
-                  className="text-[9px] font-black text-blue-600 hover:underline flex items-center gap-0.5"
-                >
-                  <Navigation size={9} /> GPS
-                </button>
+                <span className="text-sm font-bold text-slate-800">Local hazard outlook</span>
+                <span className="text-[9px] font-black text-blue-600 flex items-center gap-0.5">
+                  Inspect ➔
+                </span>
               </div>
-              <p className={`text-xs font-black ${riskInfo.color}`}>
-                {riskInfo.level} RISK ({riskInfo.score} / 100)
+              <p className="text-sm font-semibold text-blue-800">
+                {areaWeather?.success ? `${areaWeather.precipitationProbability}% rain chance · next 24h` : geoStatus === 'locating' ? 'Finding your live location…' : 'Location forecast unavailable'}
               </p>
-              <p className="text-[10px] text-slate-500 font-semibold truncate">
-                {userCoords ? `Lat: ${userCoords.lat.toFixed(2)}, Lng: ${userCoords.lng.toFixed(2)}` : STATIC_STATS.userLocation}
+              <p className="text-xs text-slate-600 font-semibold truncate">
+                {geoStatus === 'success' && userCoords ? `GPS ${userCoords.lat.toFixed(3)}, ${userCoords.lng.toFixed(3)}` : 'Enable location to get local conditions'}
               </p>
+              <p className="text-xs text-slate-500 mt-1">Forecast only · Open detailed outlook</p>
             </div>
           </div>
 
           <div className="relative z-10 max-w-xl my-auto space-y-4 pt-4">
             <div className="space-y-1">
-              <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight leading-tight">
+              <h1 className="text-3xl sm:text-4xl font-black tracking-tight leading-tight">
                 <span className="text-white">Stay Informed.</span><br />
                 <span className="text-red-500">Stay Safe.</span>
               </h1>
-              <p className="text-xs sm:text-sm text-slate-200 font-medium max-w-md pt-1">
-                Real-time disaster information and emergency assistance when you need it most.
+            <p className="text-sm sm:text-base text-slate-200 font-medium max-w-lg pt-2 leading-relaxed">
+                Local conditions, nearby services and clear steps to get help when you need it.
               </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-3 pt-1">
               <button
                 onClick={onOpenSOS}
-                className="flex items-center gap-2 bg-red-600 hover:bg-red-700 text-white font-bold text-xs sm:text-sm px-5 py-3 rounded-2xl shadow-lg shadow-red-600/30 transition active:scale-95"
+                className="flex items-center gap-2 bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-700 hover:to-rose-700 text-white font-extrabold text-xs sm:text-sm px-5 py-3 rounded-2xl shadow-lg shadow-red-600/30 transition active:scale-95"
               >
                 <Siren size={18} className="animate-pulse" />
                 <span>Emergency SOS</span>
               </button>
+              
               <button
-                onClick={onOpenSOS}
+                onClick={() => onNavigate('map')}
                 className="flex items-center gap-2 bg-white/20 hover:bg-white/30 backdrop-blur-md text-white font-bold text-xs sm:text-sm px-5 py-3 rounded-2xl border border-white/30 transition active:scale-95"
               >
                 <Compass size={18} />
-                <span>Get Emergency Help</span>
+                <span>Open Live Map</span>
+              </button>
+
+              <button
+                onClick={() => onNavigate('map')}
+                className="flex items-center gap-2 bg-white text-slate-900 font-bold text-xs sm:text-sm px-5 py-3 rounded-2xl shadow-sm transition hover:bg-slate-100 active:scale-95"
+              >
+                <ArrowRight size={16} />
+                <span>Get Started</span>
+              </button>
+
+              <button
+                onClick={() => onNavigate('report')}
+                className="flex items-center gap-2 bg-white/10 hover:bg-white/20 backdrop-blur-md text-white font-bold text-xs sm:text-sm px-4 py-3 rounded-2xl border border-white/20 transition active:scale-95"
+              >
+                <FileEdit size={16} />
+                <span>Report Incident</span>
               </button>
             </div>
           </div>
@@ -236,128 +273,125 @@ export default function Dashboard({ onNavigate, onOpenSOS, userCoords, onUseMyLo
         </div>
 
         <div className="lg:col-span-5 flex flex-col">
-          <div className="flex-1 flex flex-col min-h-[340px]">
-            <InlineIMDWeatherWidget />
+          <div className="flex-1 flex flex-col min-h-[390px]">
+            <InlineIMDWeatherWidget userCoords={userCoords} geoStatus={geoStatus} />
           </div>
         </div>
 
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+
         <div
-          onClick={onOpenSOS}
-          className="bg-red-600 text-white p-5 rounded-3xl shadow-lg shadow-red-500/20 hover:shadow-xl hover:shadow-red-500/30 transition cursor-pointer group relative overflow-hidden"
+          onClick={() => onNavigate('alerts')}
+          className="glass-stat bg-white border border-slate-200 text-slate-900 p-5 rounded-2xl shadow-sm cursor-pointer group relative overflow-hidden"
         >
-          <div className="absolute -right-4 -top-4 w-20 h-20 bg-white/10 rounded-full pointer-events-none" />
-          <div className="w-9 h-9 rounded-2xl bg-white/20 flex items-center justify-center mb-3">
-            <span className="text-white font-black text-lg">!</span>
+          <div className="w-10 h-10 rounded-xl bg-red-50 text-red-700 flex items-center justify-center mb-4">
+            <span className="font-bold text-lg">!</span>
           </div>
-          <p className="text-3xl font-black text-white">{STATIC_STATS.activeIncidents}</p>
-          <p className="text-xs font-bold text-red-100 mt-1">Active Incidents</p>
-          <span className="text-[10px] font-extrabold text-white/70 group-hover:text-white transition mt-2 flex items-center gap-1">
-            Emergency SOS <ArrowRight size={10} />
+          <p className="text-3xl font-bold text-slate-950">{stats.activeIncidents}</p>
+          <p className="text-sm font-semibold text-slate-700 mt-1">Active reports in app</p>
+          <span className="text-xs font-semibold text-slate-500 group-hover:text-red-700 transition mt-2 flex items-center gap-1">
+            View report list <ArrowRight size={12} />
           </span>
         </div>
 
         <div
-          onClick={onOpenSOS}
-          className="bg-amber-500 text-white p-5 rounded-3xl shadow-lg shadow-amber-500/20 hover:shadow-xl hover:shadow-amber-500/30 transition cursor-pointer group relative overflow-hidden"
+          onClick={() => onNavigate('alerts')}
+          className="glass-stat bg-white border border-slate-200 text-slate-900 p-5 rounded-2xl shadow-sm cursor-pointer group relative overflow-hidden"
         >
-          <div className="absolute -right-4 -top-4 w-20 h-20 bg-white/10 rounded-full pointer-events-none" />
-          <div className="w-9 h-9 rounded-2xl bg-white/20 flex items-center justify-center mb-3">
-            <AlertTriangle size={18} className="text-white" />
+          <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center mb-4">
+            <AlertTriangle size={18} />
           </div>
-          <p className="text-3xl font-black text-white">{STATIC_STATS.warnings}</p>
-          <p className="text-xs font-bold text-amber-100 mt-1">Warnings Issued</p>
-          <span className="text-[10px] font-extrabold text-white/70 group-hover:text-white transition mt-2 flex items-center gap-1">
-            Emergency SOS <ArrowRight size={10} />
+          <p className="text-3xl font-bold text-slate-950">{stats.activeAlertsCount}</p>
+          <p className="text-sm font-semibold text-slate-700 mt-1">Saved app advisories</p>
+          <span className="text-xs font-semibold text-slate-500 group-hover:text-amber-700 transition mt-2 flex items-center gap-1">
+            Open advisories <ArrowRight size={12} />
           </span>
         </div>
 
         <div
-          onClick={onOpenSOS}
-          className="bg-emerald-600 text-white p-5 rounded-3xl shadow-lg shadow-emerald-500/20 hover:shadow-xl hover:shadow-emerald-500/30 transition cursor-pointer group relative overflow-hidden"
+          onClick={() => onNavigate('shelters')}
+          className="glass-stat bg-white border border-slate-200 text-slate-900 p-5 rounded-2xl shadow-sm cursor-pointer group relative overflow-hidden"
         >
-          <div className="absolute -right-4 -top-4 w-20 h-20 bg-white/10 rounded-full pointer-events-none" />
-          <div className="w-9 h-9 rounded-2xl bg-white/20 flex items-center justify-center mb-3">
-            <CheckCircle size={18} className="text-white" />
+          <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center mb-4">
+            <CheckCircle size={18} />
           </div>
-          <p className="text-3xl font-black text-white">{STATIC_STATS.safeZones}</p>
-          <p className="text-xs font-bold text-emerald-100 mt-1">Safe Zones Open</p>
-          <span className="text-[10px] font-extrabold text-white/70 group-hover:text-white transition mt-2 flex items-center gap-1">
-            Emergency SOS <ArrowRight size={10} />
+          <p className="text-3xl font-bold text-slate-950">{nearbyTotals?.shelters ?? '—'}</p>
+          <p className="text-sm font-semibold text-slate-700 mt-1">Mapped shelters · 100 km</p>
+          <span className="text-xs font-semibold text-slate-500 group-hover:text-emerald-700 transition mt-2 flex items-center gap-1">
+            View nearby listings <ArrowRight size={12} />
           </span>
         </div>
 
         <div
-          onClick={onOpenSOS}
-          className="bg-blue-600 text-white p-5 rounded-3xl shadow-lg shadow-blue-500/20 hover:shadow-xl hover:shadow-blue-500/30 transition cursor-pointer group relative overflow-hidden"
+          onClick={() => onNavigate('hospitals')}
+          className="glass-stat bg-white border border-slate-200 text-slate-900 p-5 rounded-2xl shadow-sm cursor-pointer group relative overflow-hidden"
         >
-          <div className="absolute -right-4 -top-4 w-20 h-20 bg-white/10 rounded-full pointer-events-none" />
-          <div className="w-9 h-9 rounded-2xl bg-white/20 flex items-center justify-center mb-3">
-            <Users size={18} className="text-white" />
+          <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center mb-4">
+            <HeartPulse size={18} />
           </div>
-          <p className="text-3xl font-black text-white">{STATIC_STATS.peopleAssisted.toLocaleString()}</p>
-          <p className="text-xs font-bold text-blue-100 mt-1">People Assisted</p>
-          <span className="text-[10px] font-extrabold text-white/70 group-hover:text-white transition mt-2 flex items-center gap-1">
-            Emergency SOS <ArrowRight size={10} />
+          <p className="text-3xl font-bold text-slate-950">{nearbyTotals?.hospitals ?? '—'}</p>
+          <p className="text-sm font-semibold text-slate-700 mt-1">Mapped hospitals · 100 km</p>
+          <span className="text-xs font-semibold text-slate-500 group-hover:text-blue-700 transition mt-2 flex items-center gap-1">
+            Find medical care <ArrowRight size={12} />
           </span>
         </div>
       </div>
 
       <div className="space-y-3">
-        <h2 className="text-base font-extrabold text-slate-900 tracking-tight">Quick Access</h2>
+        <h2 className="text-base font-extrabold text-slate-900 tracking-tight">Quick Access Services</h2>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
 
           <div
             onClick={onOpenSOS}
-            className="bg-red-50 border border-red-100 hover:bg-red-100 p-4 rounded-3xl transition cursor-pointer flex flex-col gap-3 group"
+            className="glass-card glass-card-hover p-5 rounded-2xl transition cursor-pointer flex flex-col gap-4 group border-slate-200"
           >
-            <div className="w-10 h-10 rounded-2xl bg-red-600 text-white flex items-center justify-center shadow-md shadow-red-500/20 group-hover:scale-110 transition">
-              <MapPin size={20} />
+            <div className="w-10 h-10 rounded-xl bg-red-50 text-red-700 flex items-center justify-center group-hover:bg-red-100 transition">
+              <Siren size={19} />
             </div>
             <div>
-              <h3 className="text-xs font-extrabold text-slate-900">Emergency SOS</h3>
-              <p className="text-[11px] text-slate-500 font-medium">Broadcast alert</p>
+              <h3 className="text-sm font-semibold text-slate-950">Emergency SOS</h3>
+              <p className="text-sm text-slate-600">Call 112 for immediate help</p>
             </div>
           </div>
 
           <div
-            onClick={onOpenSOS}
-            className="bg-blue-50 border border-blue-100 hover:bg-blue-100 p-4 rounded-3xl transition cursor-pointer flex flex-col gap-3 group"
+            onClick={() => onNavigate('shelters')}
+            className="glass-card glass-card-hover p-5 rounded-2xl transition cursor-pointer flex flex-col gap-4 group border-slate-200"
           >
-            <div className="w-10 h-10 rounded-2xl bg-blue-600 text-white flex items-center justify-center shadow-md shadow-blue-500/20 group-hover:scale-110 transition">
+            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center group-hover:bg-emerald-100 transition">
               <Building2 size={20} />
             </div>
             <div>
-              <h3 className="text-xs font-extrabold text-slate-900">Relief Services</h3>
-              <p className="text-[11px] text-slate-500 font-medium">Get assistance</p>
+              <h3 className="text-sm font-semibold text-slate-950">Relief shelters</h3>
+              <p className="text-sm text-slate-600">Mapped places near you</p>
             </div>
           </div>
 
           <div
-            onClick={onOpenSOS}
-            className="bg-emerald-50 border border-emerald-100 hover:bg-emerald-100 p-4 rounded-3xl transition cursor-pointer flex flex-col gap-3 group"
+            onClick={() => onNavigate('hospitals')}
+            className="glass-card glass-card-hover p-5 rounded-2xl transition cursor-pointer flex flex-col gap-4 group border-slate-200"
           >
-            <div className="w-10 h-10 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shadow-md shadow-emerald-500/20 group-hover:scale-110 transition">
-              <Cross size={20} />
+            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center group-hover:bg-blue-100 transition">
+              <HeartPulse size={20} />
             </div>
             <div>
-              <h3 className="text-xs font-extrabold text-slate-900">Medical Help</h3>
-              <p className="text-[11px] text-slate-500 font-medium">Ambulance & ICU</p>
+              <h3 className="text-sm font-semibold text-slate-950">Hospitals & clinics</h3>
+              <p className="text-sm text-slate-600">Search medical care nearby</p>
             </div>
           </div>
 
           <div
-            onClick={onOpenSOS}
-            className="bg-purple-50 border border-purple-100 hover:bg-purple-100 p-4 rounded-3xl transition cursor-pointer flex flex-col gap-3 group"
+            onClick={() => onNavigate('report')}
+            className="glass-card glass-card-hover p-5 rounded-2xl transition cursor-pointer flex flex-col gap-4 group border-slate-200"
           >
-            <div className="w-10 h-10 rounded-2xl bg-purple-600 text-white flex items-center justify-center shadow-md shadow-purple-500/20 group-hover:scale-110 transition">
+            <div className="w-10 h-10 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center group-hover:bg-slate-200 transition">
               <FileEdit size={20} />
             </div>
             <div>
-              <h3 className="text-xs font-extrabold text-slate-900">Report Incident</h3>
-              <p className="text-[11px] text-slate-500 font-medium">Emergency dispatch</p>
+              <h3 className="text-sm font-semibold text-slate-950">Report an incident</h3>
+              <p className="text-sm text-slate-600">Share a report in this app</p>
             </div>
           </div>
 
@@ -366,41 +400,40 @@ export default function Dashboard({ onNavigate, onOpenSOS, userCoords, onUseMyLo
 
       <div className="space-y-3">
         <div className="flex items-center justify-between">
-          <h2 className="text-base font-extrabold text-slate-900 tracking-tight">Recent Alerts</h2>
+          <h2 className="text-base font-bold text-slate-900 tracking-tight">Recent in-app advisories</h2>
           <button
-            onClick={onOpenSOS}
+            onClick={() => onNavigate('alerts')}
             className="text-xs font-bold text-red-600 hover:underline flex items-center gap-1"
           >
-            Emergency SOS <ArrowRight size={12} />
+            View All Alerts <ArrowRight size={12} />
           </button>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {STATIC_ALERTS.map((alert) => {
-            const accent =
-              alert.severity === 'High Risk'
-                ? { bar: 'bg-red-500', bg: 'bg-red-50 border-red-200', badge: 'bg-red-100 text-red-700', dot: 'bg-red-500' }
-                : alert.severity === 'Medium Risk'
-                ? { bar: 'bg-amber-500', bg: 'bg-amber-50 border-amber-200', badge: 'bg-amber-100 text-amber-700', dot: 'bg-amber-400' }
-                : { bar: 'bg-yellow-400', bg: 'bg-yellow-50 border-yellow-200', badge: 'bg-yellow-100 text-yellow-800', dot: 'bg-yellow-400' };
+        {recentAlerts.length ? <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {recentAlerts.map((alert) => {
+            const isRed = alert.severity === 'RED';
+            const isOrange = alert.severity === 'ORANGE';
+            const accent = isRed
+              ? { bar: 'bg-red-500', bg: 'border-l-4 border-l-red-500', badge: 'bg-red-100 text-red-700', dot: 'bg-red-500' }
+              : isOrange
+              ? { bar: 'bg-amber-500', bg: 'border-l-4 border-l-amber-500', badge: 'bg-amber-100 text-amber-700', dot: 'bg-amber-400' }
+              : { bar: 'bg-yellow-400', bg: 'border-l-4 border-l-yellow-400', badge: 'bg-yellow-100 text-yellow-800', dot: 'bg-yellow-400' };
 
             return (
               <div
                 key={alert.id}
-                onClick={onOpenSOS}
-                className={`relative rounded-3xl border p-4 cursor-pointer hover:shadow-md transition flex flex-col justify-between space-y-3 overflow-hidden ${accent.bg}`}
+                onClick={() => onNavigate('alerts')}
+                className={`glass-card glass-card-hover rounded-3xl p-5 cursor-pointer transition flex flex-col justify-between space-y-3 ${accent.bg}`}
               >
-                <div className={`absolute left-0 top-0 bottom-0 w-1 rounded-l-3xl ${accent.bar}`} />
-
-                <div className="space-y-1.5 pl-2">
+                <div className="space-y-1.5">
                   <div className="flex items-center gap-2">
                     <span className={`w-2 h-2 rounded-full animate-pulse ${accent.dot}`} />
-                    <h3 className="text-sm font-extrabold text-slate-900">{alert.title}</h3>
+                    <h3 className="text-sm font-extrabold text-slate-900 line-clamp-1">{alert.title}</h3>
                   </div>
-                  <p className="text-xs text-slate-600 font-medium">{alert.location}</p>
+                  <p className="text-xs text-slate-600 font-medium line-clamp-2">{alert.description || alert.scope}</p>
                 </div>
 
-                <div className="flex items-center justify-between pl-2 text-[11px]">
+                <div className="flex items-center justify-between text-[11px] pt-1 border-t border-white/60">
                   <span className="text-slate-400 flex items-center gap-1 font-semibold">
                     <Clock size={11} /> {alert.time}
                   </span>
@@ -411,18 +444,33 @@ export default function Dashboard({ onNavigate, onOpenSOS, userCoords, onUseMyLo
               </div>
             );
           })}
-        </div>
+        </div> : <div className="rounded-2xl border border-slate-200 bg-white p-5 text-sm text-slate-600">No in-app advisories saved. For current government warnings, check <a href="https://mausam.imd.gov.in/" target="_blank" rel="noreferrer" className="font-semibold text-blue-700 underline">IMD</a> or <a href="https://sachet.ndma.gov.in/" target="_blank" rel="noreferrer" className="font-semibold text-blue-700 underline">NDMA SACHET</a>.</div>}
       </div>
 
-      <div className="pt-2 flex justify-center">
-        <button
-          onClick={onOpenSOS}
-          className="flex items-center justify-center gap-2 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs sm:text-sm px-8 py-3.5 rounded-2xl shadow-md transition active:scale-95"
-        >
-          <Siren size={16} className="text-red-400" />
-          <span>Launch Emergency SOS Dispatcher</span>
-        </button>
-      </div>
+        <div className="glass-card rounded-3xl p-5 border border-white/80">
+          <div className="flex items-center gap-2.5 mb-4">
+            <div className="w-9 h-9 rounded-2xl bg-red-100 text-red-600 flex items-center justify-center">
+              <Shield size={18} />
+            </div>
+            <div>
+              <h3 className="font-black text-sm text-slate-900">Stay Safe — Quick Tips</h3>
+              <p className="text-xs text-slate-500 font-medium">Always be prepared during a disaster</p>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            {[
+              { emoji: '📞', tip: 'Call 112 in any emergency — it\'s free & always available' },
+              { emoji: '🏃', tip: 'Move to high ground if there\'s a flood or landslide warning' },
+              { emoji: '💧', tip: 'Keep a 3-day emergency kit: water, food, torch & first aid' },
+              { emoji: '📻', tip: 'Follow official IMD & NDMA alerts — not social media rumours' },
+            ].map(({ emoji, tip }, i) => (
+              <div key={i} className="p-3 rounded-2xl bg-slate-50/80 border border-white/60 space-y-1.5">
+                <span className="text-2xl">{emoji}</span>
+                <p className="text-[11px] text-slate-600 font-medium leading-snug">{tip}</p>
+              </div>
+            ))}
+          </div>
+        </div>
 
     </div>
   );
