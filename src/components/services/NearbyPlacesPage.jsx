@@ -67,7 +67,13 @@ export default function NearbyPlacesPage({ kind }) {
           </label>
           <p role="status" className="text-sm font-medium text-slate-600">{status === 'ready' && hasActiveLocation && `${visiblePlaces.length} listings · Nearest first`}</p>
         </div>
-        {(current?.stale || current?.partial) && <p role="status" className="mt-3 text-sm text-amber-800">{current.stale ? 'Refresh failed. Showing saved results. ' : ''}{current.partial && 'Limited results from Photon while the main map service is unavailable.'}</p>}
+        {current?.snapshot ? (
+          <p role="status" className="mt-3 text-sm text-slate-600">
+            India directory · {current.snapshot} · Live updates unavailable. Confirm details before travelling.{' '}
+            <a className="underline" href="/hospitals.json" download>Download data</a> ·{' '}
+            <a className="underline" href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL</a>
+          </p>
+        ) : (current?.stale || current?.partial) && <p role="status" className="mt-3 text-sm text-amber-800">{current.stale ? 'Refresh failed. Showing saved results. ' : ''}{current.partial && 'Limited results from Photon while the main map service is unavailable.'}</p>}
       </section>
 
       {!hasActiveLocation ? (

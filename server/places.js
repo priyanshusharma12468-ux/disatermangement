@@ -1,3 +1,7 @@
+import { readFileSync } from 'node:fs'
+import { distance, searchDirectory } from '../src/services/hospitalDirectory.js'
+
+let directory
 const cache = new Map()
 const pending = new Map()
 const providers = ['https://overpass-api.de', 'https://overpass.private.coffee']
@@ -5,13 +9,6 @@ const filters = {
   hospital: ['["amenity"~"^(hospital|clinic)$"]', '["healthcare"~"^(hospital|clinic)$"]'],
   shelter: ['["emergency"="shelter"]', '["social_facility"~"^(shelter|homeless_shelter)$"]',
     '["amenity"="shelter"]["shelter_type"~"^(emergency|disaster|civil_defense)$"]']
-}
-
-function distance(lat, lng, point) {
-  const rad = Math.PI / 180
-  const h = Math.sin((point.lat - lat) * rad / 2) ** 2 +
-    Math.cos(lat * rad) * Math.cos(point.lat * rad) * Math.sin((point.lon - lng) * rad / 2) ** 2
-  return 12742 * Math.asin(Math.sqrt(Math.min(1, h)))
 }
 
 async function lookup(kind, lat, lng, radius) {
@@ -25,7 +22,7 @@ async function lookup(kind, lat, lng, radius) {
     try {
       const response = await fetch(host + '/api/interpreter', {
         method: 'POST', body: new URLSearchParams({ data: query }),
-        signal: AbortSignal.timeout(15000), headers: { Accept: 'application/json' }
+        signal: AbortSignal.timeout(kind === 'hospital' ? 4000 : 15000), headers: { Accept: 'application/json' }
       })
       if (!response.ok) throw new Error('HTTP ' + response.status)
       const data = await response.json()
@@ -47,13 +44,22 @@ async function lookup(kind, lat, lng, radius) {
           osmUrl: `https://www.openstreetmap.org/${item.type}/${item.id}`
         })
       }
+      if (kind === 'hospital' && !places.length) break
       places.sort((a,b) => a.distanceKm - b.distanceKm)
       return { success: true, places, source: 'OpenStreetMap contributors', updatedAt: data.osm3s?.timestamp_osm_base || null }
     } catch (error) {
-      console.warn(kind, host, error.name, error.message.slice(0, 100))
+      console.warn(kind, host, error.cause?.code || error.name, error.message.slice(0, 100))
     }
   }
   if (kind === 'hospital') {
+    let backup
+    try {
+      directory ??= JSON.parse(readFileSync('public/hospitals.json', 'utf8'))
+      backup = searchDirectory(directory, lat, lng, radius)
+      if (backup.places.length) return backup
+    } catch (error) {
+      console.warn('Hospital directory unavailable', error.name)
+    }
     // A name index can provide partial coverage during an Overpass outage.
     const results = await Promise.allSettled(['hospital', 'clinic'].map(async term => {
       const params = new URLSearchParams({ q: term, lat, lon: lng, limit: 50,
@@ -78,6 +84,7 @@ async function lookup(kind, lat, lng, radius) {
     }
     if (matches.size) return { success: true, partial: true, source: 'Photon / OpenStreetMap',
       places: Array.from(matches.values()).sort((a,b) => a.distanceKm - b.distanceKm) }
+    if (backup && results.some(r => r.status === 'fulfilled')) return backup
   }
   throw new Error('Map providers unavailable')
 }
