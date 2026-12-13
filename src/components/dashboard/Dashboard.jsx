@@ -23,38 +23,13 @@ import {
 import workflowApi, { NEARBY_RADIUS_METERS } from '../../services/workflowApi';
 import { useAuth } from '../../context/AuthContext';
 
-function InlineIMDWeatherWidget({ userCoords, geoStatus }) {
+function InlineIMDWeatherWidget({ userCoords, geoStatus, liveWeather, refresh, loading }) {
   const { selectedPlace, setSelectedPlace, requestUserLocation } = useAuth();
-  const [point, setPoint] = useState(null);
-  const [placeName, setPlaceName] = useState('My live location');
+  const point = selectedPlace?.coords || (geoStatus === 'success' ? userCoords : null);
+  const placeName = selectedPlace?.name || (point ? 'My live location' : 'Choose a location');
   const [search, setSearch] = useState('');
   const [searchError, setSearchError] = useState('');
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [liveWeather, setLiveWeather] = useState(null);
-
-  const fetchWeather = async (coords, label) => {
-    if (!coords) return;
-    setIsRefreshing(true);
-    try {
-      const res = await workflowApi.fetchRealWeather(coords.lat, coords.lng);
-      if (!res.success) throw new Error('Weather data is temporarily unavailable.');
-      setLiveWeather(res);
-      setPoint(coords);
-      setPlaceName(label);
-    } catch {
-      setSearchError('Weather data is temporarily unavailable. Please try again.');
-    } finally {
-      setIsRefreshing(false);
-    }
-  };
-
-  useEffect(() => {
-    if (selectedPlace?.coords) fetchWeather(selectedPlace.coords, selectedPlace.name);
-  }, [selectedPlace?.coords?.lat, selectedPlace?.coords?.lng, selectedPlace?.name]);
-
-  useEffect(() => {
-    if (!selectedPlace && geoStatus === 'success' && userCoords) fetchWeather(userCoords, 'My live location');
-  }, [selectedPlace, geoStatus, userCoords?.lat, userCoords?.lng]);
 
   const searchPlace = async (event) => {
     event.preventDefault();
@@ -68,7 +43,7 @@ function InlineIMDWeatherWidget({ userCoords, geoStatus }) {
         const response = await fetch(`https://photon.komoot.io/api/?${photonParams}`, { signal: AbortSignal.timeout(8000) });
         if (response.ok) {
           const result = await response.json();
-          const feature = result.features?.find((item) => item.properties?.countrycode === 'in');
+          const feature = result.features?.find((item) => item.properties?.countrycode?.toLowerCase() === 'in');
           if (feature) {
             const [lng, lat] = feature.geometry.coordinates;
             place = { lat, lng, label: [feature.properties.name, feature.properties.state, feature.properties.country].filter(Boolean).join(', ') };
@@ -83,10 +58,11 @@ function InlineIMDWeatherWidget({ userCoords, geoStatus }) {
         if (!result) throw new Error('No matching place found in India.');
         place = { lat: Number(result.lat), lng: Number(result.lon), label: result.display_name.split(',').slice(0, 2).join(', ') };
       }
+      if (!Number.isFinite(place.lat) || !Number.isFinite(place.lng)) throw new Error('No coordinates found.');
       setSelectedPlace({ coords: { lat: Number(place.lat), lng: Number(place.lng) }, name: place.label || search.trim() });
       setSearch('');
       setIsRefreshing(false);
-    } catch (error) { setSearchError(error.message || 'Unable to find this location.'); setIsRefreshing(false); }
+    } catch (error) { setSearchError(error.message.startsWith('No matching') ? error.message : 'Location search unavailable. Please try again.'); setIsRefreshing(false); }
   };
 
   const displayTemp = liveWeather?.success ? liveWeather.temp : '—';
@@ -98,10 +74,10 @@ function InlineIMDWeatherWidget({ userCoords, geoStatus }) {
     <section className="rounded-3xl bg-white border border-slate-200 shadow-sm h-full overflow-hidden flex flex-col">
       <header className="p-5 border-b border-slate-100">
         <div className="flex items-start justify-between gap-3">
-          <div><p className="text-xs font-semibold text-slate-500">Live weather outlook</p><h3 className="mt-1 text-lg font-bold text-slate-950">{placeName}</h3></div>
-          <div className="flex gap-2">
+          <div><p className="text-xs font-semibold text-slate-500">Live weather outlook</p><h3 className="mt-1 text-lg break-words font-bold text-slate-950">{placeName}</h3></div>
+          <div className="flex shrink-0 flex-col items-end gap-2 sm:flex-row">
             {selectedPlace && <button type="button" onClick={() => { setSelectedPlace(null); if (geoStatus !== 'success') requestUserLocation(); }} className="rounded-lg border border-slate-200 px-2.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50">Use my location</button>}
-            <button type="button" onClick={() => fetchWeather(point || userCoords, placeName)} disabled={isRefreshing || (!point && geoStatus !== 'success')} className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-50 disabled:opacity-40" aria-label="Refresh weather"><RefreshCw size={16} className={isRefreshing ? 'animate-spin' : ''} /></button>
+            <button type="button" onClick={refresh} disabled={isRefreshing || loading || !point} className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-50 disabled:opacity-40" aria-label="Refresh weather"><RefreshCw size={16} className={loading ? 'animate-spin' : ''} /></button>
           </div>
         </div>
         <form onSubmit={searchPlace} className="mt-4 flex gap-2">
@@ -143,7 +119,7 @@ function InlineIMDWeatherWidget({ userCoords, geoStatus }) {
           </div>
 
           <p className="text-sm text-slate-700 font-medium leading-relaxed">
-            {liveWeather?.success ? `${liveWeather.precipitationProbability}% peak rain chance · ${liveWeather.forecastRain} mm forecast precipitation. Forecast values are model estimates.` : geoStatus === 'locating' ? 'Getting your live location…' : 'Live forecast unavailable. Allow location access or search a place.'}
+            {liveWeather?.success ? `${liveWeather.precipitationProbability}% peak rain chance · ${liveWeather.forecastRain} mm forecast precipitation. Forecast values are model estimates.` : loading ? 'Updating weather…' : geoStatus === 'locating' ? 'Getting your live location…' : 'Live forecast unavailable. Allow location access or search a place.'}
           </p>
         </div>
 
@@ -160,7 +136,18 @@ export default function Dashboard({ onNavigate, onOpenSOS, userCoords, geoStatus
   const { selectedPlace } = useAuth();
   const nearbyCoords = selectedPlace?.coords || userCoords;
   const hasNearbyLocation = !!selectedPlace?.coords || geoStatus === 'success';
+  const [revision, setRevision] = useState(0);
   const [areaWeather, setAreaWeather] = useState(null);
+  useEffect(() => {
+    let active = true;
+    setAreaWeather(null);
+    if (hasNearbyLocation) {
+      workflowApi.fetchRealWeather(nearbyCoords.lat, nearbyCoords.lng).then(data => {
+        if (active) setAreaWeather(data);
+      });
+    }
+    return () => { active = false; };
+  }, [hasNearbyLocation, nearbyCoords?.lat, nearbyCoords?.lng, revision]);
   const [nearbyTotals, setNearbyTotals] = useState(null);
   const [stats, setStats] = useState(workflowApi.getWorkflowStats());
   const [recentAlerts, setRecentAlerts] = useState(workflowApi.getAlerts().slice(0, 3));
@@ -175,12 +162,14 @@ export default function Dashboard({ onNavigate, onOpenSOS, userCoords, geoStatus
 
   useEffect(() => {
     let active = true;
+    setNearbyTotals(null);
     if (hasNearbyLocation && nearbyCoords) {
-      workflowApi.fetchRealWeather(nearbyCoords.lat, nearbyCoords.lng).then((result) => { if (active) setAreaWeather(result); });
-      Promise.all([
-        workflowApi.fetchNearbyPlaces('shelter', nearbyCoords.lat, nearbyCoords.lng, NEARBY_RADIUS_METERS),
-        workflowApi.fetchNearbyPlaces('hospital', nearbyCoords.lat, nearbyCoords.lng, NEARBY_RADIUS_METERS),
-      ]).then(([shelters, hospitals]) => { if (active) setNearbyTotals({ shelters: shelters.success ? shelters.places.length : null, hospitals: hospitals.success ? hospitals.places.length : null }); });
+      for (const kind of ['hospital', 'shelter']) {
+        workflowApi.fetchNearbyPlaces(kind, nearbyCoords.lat, nearbyCoords.lng, NEARBY_RADIUS_METERS).then(data => {
+          if (active) setNearbyTotals(prev => ({ ...prev, [kind + 's']: data.success
+            ? (data.partial ? '≥ ' : '') + data.places.length + (data.stale ? ' (saved)' : '') : null }));
+        });
+      }
     }
     return () => { active = false; };
   }, [hasNearbyLocation, nearbyCoords?.lat, nearbyCoords?.lng]);
@@ -218,7 +207,7 @@ export default function Dashboard({ onNavigate, onOpenSOS, userCoords, geoStatus
                 {areaWeather?.success ? `${areaWeather.precipitationProbability}% rain chance · next 24h` : geoStatus === 'locating' ? 'Finding your live location…' : 'Location forecast unavailable'}
               </p>
               <p className="text-xs text-slate-600 font-semibold truncate">
-                {geoStatus === 'success' && userCoords ? `GPS ${userCoords.lat.toFixed(3)}, ${userCoords.lng.toFixed(3)}` : 'Enable location to get local conditions'}
+                {selectedPlace?.name || (geoStatus === 'success' && userCoords ? `GPS ${userCoords.lat.toFixed(3)}, ${userCoords.lng.toFixed(3)}` : 'Enable location to get local conditions')}
               </p>
               <p className="text-xs text-slate-500 mt-1">Forecast only · Open detailed outlook</p>
             </div>
@@ -274,7 +263,7 @@ export default function Dashboard({ onNavigate, onOpenSOS, userCoords, geoStatus
 
         <div className="lg:col-span-5 flex flex-col">
           <div className="flex-1 flex flex-col min-h-[390px]">
-            <InlineIMDWeatherWidget userCoords={userCoords} geoStatus={geoStatus} />
+            <InlineIMDWeatherWidget liveWeather={areaWeather} refresh={() => setRevision(n => n + 1)} loading={hasNearbyLocation && !areaWeather} userCoords={userCoords} geoStatus={geoStatus} />
           </div>
         </div>
 
@@ -332,7 +321,7 @@ export default function Dashboard({ onNavigate, onOpenSOS, userCoords, geoStatus
             <HeartPulse size={18} />
           </div>
           <p className="text-3xl font-bold text-slate-950">{nearbyTotals?.hospitals ?? '—'}</p>
-          <p className="text-sm font-semibold text-slate-700 mt-1">Mapped hospitals · 100 km</p>
+          <p className="text-sm font-semibold text-slate-700 mt-1">Hospitals & clinics · 100 km</p>
           <span className="text-xs font-semibold text-slate-500 group-hover:text-blue-700 transition mt-2 flex items-center gap-1">
             Find medical care <ArrowRight size={12} />
           </span>

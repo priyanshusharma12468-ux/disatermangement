@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Activity, ArrowUpRight, Building2, LocateFixed, MapPin, Phone, RefreshCw, Search, TentTree } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import workflowApi, { NEARBY_RADIUS_KM, NEARBY_RADIUS_METERS } from '../../services/workflowApi';
@@ -9,51 +9,65 @@ export default function NearbyPlacesPage({ kind }) {
   const activeCoords = selectedPlace?.coords || userCoords;
   const hasActiveLocation = !!selectedPlace?.coords || geoStatus === 'success';
   const activeLocationName = selectedPlace?.name || 'your live location';
-  const [places, setPlaces] = useState([]);
+  const [result, setResult] = useState(null);
   const [expandedPlaceId, setExpandedPlaceId] = useState(null);
-  const [status, setStatus] = useState('idle');
   const [search, setSearch] = useState('');
-  const [updatedAt, setUpdatedAt] = useState(null);
+  const [limit, setLimit] = useState(18);
+  const [version, setVersion] = useState(0);
+  const load = () => setVersion(n => n + 1);
+  const key = hasActiveLocation ? [kind, activeCoords.lat, activeCoords.lng].join(':') : null;
+  const current = result?.key === key ? result : null;
+  const places = current?.places || [];
+  const updatedAt = current?.updatedAt;
+  const busy = hasActiveLocation && current?.version !== version;
+  const status = places.length ? 'ready' : busy ? 'loading' : current?.success ? 'ready' : 'error';
 
-  const load = useCallback(async () => {
-    if (!hasActiveLocation || !activeCoords) return;
-    setStatus('loading');
-    try {
-      const result = await workflowApi.fetchNearbyPlaces(isHospital ? 'hospital' : 'shelter', activeCoords.lat, activeCoords.lng, NEARBY_RADIUS_METERS);
-      setPlaces(result.success ? result.places || [] : []);
-      setUpdatedAt(result.updatedAt);
-      setStatus(result.success ? 'ready' : 'error');
-    } catch {
-      setPlaces([]);
-      setStatus('error');
-    }
-  }, [hasActiveLocation, activeCoords?.lat, activeCoords?.lng, isHospital]);
+  useEffect(() => {
+    if (!key) return;
+    let active = true;
+    const finish = data => {
+      if (!active) return;
+      setResult(previous => !data.success && previous?.key === key && previous.places.length
+        ? { ...previous, stale: true, version } : { ...data, key, version });
+    };
+    workflowApi.fetchNearbyPlaces(kind, activeCoords.lat, activeCoords.lng, NEARBY_RADIUS_METERS)
+      .then(finish).catch(() => finish({ success: false, places: [] }));
+    return () => { active = false; };
+  }, [key, version]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    setExpandedPlaceId(null);
+    setLimit(18);
+  }, [key, search]);
 
-  const visiblePlaces = places.filter((place) => `${place.name} ${place.type} ${place.address}`.toLowerCase().includes(search.toLowerCase()));
+  const visiblePlaces = places.filter(place =>
+    [place.name, place.type, place.address].join(' ').toLowerCase().includes(search.trim().toLowerCase()));
   const TitleIcon = isHospital ? Building2 : TentTree;
 
   return (
     <div className="space-y-6">
-      <section className="rounded-3xl bg-white border border-slate-200 p-6 sm:p-8 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-5">
-        <div className="space-y-2">
-          <span className="inline-flex items-center gap-2 text-xs font-bold text-slate-600"><TitleIcon size={16} className="text-blue-700" /> Nearby {isHospital ? 'medical care' : 'shelters'}</span>
-          <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-950">{isHospital ? 'Hospitals & clinics' : 'Relief shelters'}</h1>
-          <p className="text-sm text-slate-600">Real OpenStreetMap listings within {NEARBY_RADIUS_KM} km of {activeLocationName}.</p>
+      <section className="facility-header">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-4">
+            <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-blue-50 text-blue-700"><TitleIcon size={24} /></span>
+            <div>
+              <h1 className="text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">{isHospital ? 'Hospitals & clinics' : 'Relief shelters'}</h1>
+              <p className="mt-1 text-sm text-slate-600">{hasActiveLocation ? `Within ${NEARBY_RADIUS_KM} km of ${activeLocationName}` : 'Choose a city on the dashboard or enable GPS.'}</p>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {(selectedPlace || !hasActiveLocation) && <button className="facility-action" onClick={() => { setSelectedPlace(null); requestUserLocation(); }}><LocateFixed size={16}/> Use my location</button>}
+            {hasActiveLocation && <button className="facility-action primary" onClick={load} disabled={busy}><RefreshCw size={16} className={busy ? 'animate-spin' : ''}/> {busy ? 'Updating…' : 'Refresh'}</button>}
+          </div>
         </div>
-        <button type="button" onClick={() => { if (selectedPlace) setSelectedPlace(null); else if (geoStatus === 'success') load(); else requestUserLocation(); }} className="inline-flex items-center justify-center gap-2 rounded-xl bg-slate-950 px-4 py-3 text-sm font-semibold text-white hover:bg-slate-800">
-          {hasActiveLocation ? <RefreshCw size={16} className={status === 'loading' ? 'animate-spin' : ''} /> : <LocateFixed size={16} />}
-          {selectedPlace ? 'Use my live location' : hasActiveLocation ? 'Refresh nearby results' : 'Use my live location'}
-        </button>
-      </section>
-
-      <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="relative w-full sm:max-w-md">
-          <Search size={17} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={`Search nearby ${isHospital ? 'hospitals and clinics' : 'shelters'}`} className="w-full rounded-xl border border-slate-200 bg-white py-3 pl-10 pr-4 text-sm outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100" />
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
+          <label className="relative w-full sm:max-w-md">
+            <Search size={17} className="absolute left-3 top-3.5 text-slate-400" />
+            <input type="search" aria-label="Filter by name or area" value={search} onChange={e => setSearch(e.target.value)} placeholder="Filter by name or area" className="w-full rounded-xl border border-slate-200 bg-slate-50 py-3 pl-10 pr-4 text-sm" />
+          </label>
+          <p role="status" className="text-sm font-medium text-slate-600">{status === 'ready' && hasActiveLocation && `${visiblePlaces.length} listings · Nearest first`}</p>
         </div>
-        <p className="text-xs text-slate-500">{status === 'ready' ? `${visiblePlaces.length} real mapped ${visiblePlaces.length === 1 ? 'place' : 'places'} · within ${NEARBY_RADIUS_KM} km` : `Searches real mapped listings near ${activeLocationName}.`}</p>
+        {(current?.stale || current?.partial) && <p role="status" className="mt-3 text-sm text-amber-800">{current.stale ? 'Refresh failed. Showing saved results. ' : ''}{current.partial && 'Limited results from Photon while the main map service is unavailable.'}</p>}
       </section>
 
       {!hasActiveLocation ? (
@@ -65,7 +79,7 @@ export default function NearbyPlacesPage({ kind }) {
       ) : status === 'error' ? (
         <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">
           <p className="font-semibold">Live map data is temporarily unavailable.</p>
-          <p className="mt-1">No sample places are shown. Search real nearby {isHospital ? 'hospitals and clinics' : 'shelters'} on Google Maps or retry.</p>
+          <p className="mt-1">Search for nearby {isHospital ? 'hospitals and clinics' : 'shelters'} on Google Maps or retry.</p>
           <div className="mt-3 flex flex-wrap items-center gap-4">
             <a className="font-semibold underline underline-offset-2" href={`https://www.google.com/maps/search/${encodeURIComponent(isHospital ? 'hospitals and clinics' : 'shelters')}/@${activeCoords.lat},${activeCoords.lng},9z`} target="_blank" rel="noreferrer">Open nearby map results</a>
             <button type="button" onClick={load} className="font-semibold underline underline-offset-2">Retry</button>
@@ -75,11 +89,11 @@ export default function NearbyPlacesPage({ kind }) {
         <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center"><p className="font-semibold text-slate-900">{search.trim() ? 'No matching nearby places' : 'No mapped places found nearby'}</p><p className="mt-1 text-sm text-slate-600">{search.trim() ? `Try another name or clear your search. Results stay within ${NEARBY_RADIUS_KM} km.` : 'OpenStreetMap coverage varies by area. Refresh to search again.'}</p></div>
       ) : status === 'ready' ? (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {visiblePlaces.map((place) => (
+          {visiblePlaces.slice(0, limit).map((place) => (
             <article key={place.id} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-slate-300 hover:shadow-md flex flex-col gap-4">
               <div className="flex gap-3">
                 <span className="h-10 w-10 shrink-0 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center"><TitleIcon size={19} /></span>
-                <div className="min-w-0"><h2 className="font-semibold text-slate-950 leading-snug">{place.name}</h2><p className="mt-1 text-xs text-slate-500 capitalize">{place.type.replaceAll('_', ' ')}</p></div>
+                <div className="min-w-0 break-words"><h2 className="font-semibold text-slate-950 leading-snug">{place.name}</h2><p className="mt-1 text-xs text-slate-500 capitalize">{place.type.replaceAll('_', ' ')}</p></div>
               </div>
               <div className="space-y-2 text-sm text-slate-600">
                 <p className="flex items-start gap-2"><MapPin size={15} className="mt-0.5 shrink-0 text-slate-400" />{place.address || 'Address not listed'}</p>
@@ -87,7 +101,7 @@ export default function NearbyPlacesPage({ kind }) {
                 {expandedPlaceId === place.id && isHospital && <p className="flex items-center gap-2"><Activity size={15} className="shrink-0 text-slate-400" />Bed availability not provided by map data</p>}
                 {expandedPlaceId === place.id && !isHospital && <p className="flex items-center gap-2"><Activity size={15} className="shrink-0 text-slate-400" />{place.type === 'community_centre' ? 'Potential venue · not designated as a shelter' : 'Mapped shelter · current open status not verified'}</p>}
               </div>
-              <div className="mt-auto flex gap-2 border-t border-slate-100 pt-4">
+              <div className="mt-auto flex flex-wrap gap-2 border-t border-slate-100 pt-4">
                 <button type="button" aria-expanded={expandedPlaceId === place.id} onClick={() => setExpandedPlaceId(expandedPlaceId === place.id ? null : place.id)} className="inline-flex items-center rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">{expandedPlaceId === place.id ? 'Hide details' : 'View details'}</button>
                 {place.phone ? <a href={`tel:${place.phone.replace(/[^+\d]/g, '')}`} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"><Phone size={14} /> Call</a> : <span className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-500">Phone not listed</span>}
                 <a href={`https://www.google.com/maps/dir/?api=1&destination=${place.lat},${place.lng}`} target="_blank" rel="noreferrer" className="ml-auto inline-flex items-center gap-1.5 rounded-lg bg-slate-950 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800">Directions <ArrowUpRight size={14} /></a>
@@ -97,6 +111,7 @@ export default function NearbyPlacesPage({ kind }) {
         </div>
       ) : null}
 
+      {hasActiveLocation && visiblePlaces.length > limit && <button className="facility-action mx-auto" onClick={() => setLimit(n => n + 18)}>Show more listings</button>}
       <p className="text-xs text-slate-500">Map data © OpenStreetMap contributors. Listing coverage and contact details may be incomplete. {updatedAt ? `Data snapshot: ${new Date(updatedAt).toLocaleString()}.` : ''} <a className="underline underline-offset-2" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">About this data</a></p>
     </div>
   );

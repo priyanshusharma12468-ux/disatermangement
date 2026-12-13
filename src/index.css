@@ -324,3 +324,37 @@ body {
 .animate-shake {
   animation: shake 0.55s var(--ease-out) both;
 }
+
+.facility-header {
+  padding: clamp(1rem, 2.5vw, 1.75rem);
+  background: white;
+  border: 1px solid #dce4ef;
+  border-radius: 1.25rem;
+  box-shadow: 0 3px 12px #0f172a06;
+}
+
+.facility-action {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .5rem;
+  padding: .7rem 1rem;
+  border-radius: .75rem;
+  border: 1px solid #d7dfeb;
+  color: #334155;
+  background: white;
+  font-size: .875rem;
+  font-weight: 600;
+}
+.facility-action.primary { background: #163a77; border-color: #163a77; color: white; }
+.facility-action:hover { box-shadow: 0 0 0 3px #dbeafe; }
+.facility-action:disabled { opacity: .75; cursor: progress; }
+:is(button, a, input, select, textarea, [role="button"]):focus-visible {
+  outline: 3px solid #3b82f6;
+  outline-offset: 3px;
+}
+.glass-stat { font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}

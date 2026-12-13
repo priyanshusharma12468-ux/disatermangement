@@ -1,0 +1,120 @@
+const cache = new Map()
+const pending = new Map()
+const providers = ['https://overpass-api.de', 'https://overpass.private.coffee']
+const filters = {
+  hospital: ['["amenity"~"^(hospital|clinic)$"]', '["healthcare"~"^(hospital|clinic)$"]'],
+  shelter: ['["emergency"="shelter"]', '["social_facility"~"^(shelter|homeless_shelter)$"]',
+    '["amenity"="shelter"]["shelter_type"~"^(emergency|disaster|civil_defense)$"]']
+}
+
+function distance(lat, lng, point) {
+  const rad = Math.PI / 180
+  const h = Math.sin((point.lat - lat) * rad / 2) ** 2 +
+    Math.cos(lat * rad) * Math.cos(point.lat * rad) * Math.sin((point.lon - lng) * rad / 2) ** 2
+  return 12742 * Math.asin(Math.sqrt(Math.min(1, h)))
+}
+
+async function lookup(kind, lat, lng, radius) {
+  // Indexed bounding boxes narrow the query. Check exact distances below.
+  const dy = radius / 110000
+  const dx = dy / Math.max(0.001, Math.cos(lat * Math.PI / 180))
+  const box = [Math.max(-90, lat-dy), Math.max(-180, lng-dx), Math.min(90, lat+dy), Math.min(180, lng+dx)]
+  const selectors = filters[kind].map(filter => `nwr${filter}(${box});`).join('')
+  const query = `[out:json][timeout:12];(${selectors});out body center qt;`
+  for (const host of providers) {
+    try {
+      const response = await fetch(host + '/api/interpreter', {
+        method: 'POST', body: new URLSearchParams({ data: query }),
+        signal: AbortSignal.timeout(15000), headers: { Accept: 'application/json' }
+      })
+      if (!response.ok) throw new Error('HTTP ' + response.status)
+      const data = await response.json()
+      if (data.remark || !Array.isArray(data.elements)) throw new Error('Incomplete map response')
+      const places = []
+      for (const item of data.elements) {
+        const point = item.center || item
+        if (!Number.isFinite(point.lat) || !Number.isFinite(point.lon)) continue
+        const distanceKm = distance(lat, lng, point)
+        if (distanceKm > radius / 1000) continue
+        const t = item.tags || {}
+        const type = kind === 'hospital' ? ([t.amenity, t.healthcare].includes('hospital') ? 'hospital' : 'clinic')
+          : t.social_facility || 'shelter'
+        places.push({
+          id: item.type + '-' + item.id, type, distanceKm, lat: point.lat, lng: point.lon,
+          name: t.name || t['name:en'] || 'Unnamed ' + type.replaceAll('_', ' '),
+          address: [t['addr:street'], t['addr:suburb'], t['addr:city']].filter(Boolean).join(', '),
+          phone: (t.phone || t['contact:phone'] || '').split(';')[0],
+          osmUrl: `https://www.openstreetmap.org/${item.type}/${item.id}`
+        })
+      }
+      places.sort((a,b) => a.distanceKm - b.distanceKm)
+      return { success: true, places, source: 'OpenStreetMap contributors', updatedAt: data.osm3s?.timestamp_osm_base || null }
+    } catch (error) {
+      console.warn(kind, host, error.name, error.message.slice(0, 100))
+    }
+  }
+  if (kind === 'hospital') {
+    // A name index can provide partial coverage during an Overpass outage.
+    const results = await Promise.allSettled(['hospital', 'clinic'].map(async term => {
+      const params = new URLSearchParams({ q: term, lat, lon: lng, limit: 50,
+        bbox: [box[1], box[0], box[3], box[2]].join(','), lang: 'en' })
+      const response = await fetch('https://photon.komoot.io/api/?' + params, { signal: AbortSignal.timeout(6000) })
+      if (!response.ok) throw new Error('Index unavailable')
+      return (await response.json()).features
+    }))
+    const matches = new Map()
+    for (const result of results) {
+      if (result.status !== 'fulfilled' || !Array.isArray(result.value)) continue
+      for (const feature of result.value) {
+        const t = feature.properties
+        if (!['hospital', 'clinic'].includes(t?.osm_value) || !['amenity','healthcare'].includes(t.osm_key)) continue
+        const [lon, latitude] = feature.geometry?.coordinates || []
+        const distanceKm = distance(lat, lng, { lat: latitude, lon })
+        if (!Number.isFinite(distanceKm) || distanceKm > radius / 1000 || !t.name) continue
+        const id = t.osm_type + '-' + t.osm_id
+        matches.set(id, { id, name: t.name, type: t.osm_value, lat: latitude, lng: lon, distanceKm,
+          address: [t.street, t.district, t.city].filter(Boolean).join(', ') })
+      }
+    }
+    if (matches.size) return { success: true, partial: true, source: 'Photon / OpenStreetMap',
+      places: Array.from(matches.values()).sort((a,b) => a.distanceKm - b.distanceKm) }
+  }
+  throw new Error('Map providers unavailable')
+}
+
+function handler(kind) {
+  return async (req, res) => {
+    const send = (status, data) => {
+      res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
+      res.end(JSON.stringify(data))
+    }
+    if (req.method !== 'GET') return send(405, { success: false, places: [] })
+    const params = new URL(req.url, 'https://localhost').searchParams
+    const lat = Number(params.get('lat')), lng = Number(params.get('lng'))
+    const radius = Number(params.get('radius') ?? 100000)
+    if (!params.get('lat')?.trim() || !params.get('lng')?.trim() ||
+        !(Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && radius > 0 && radius <= 100000)) {
+      return send(400, { success: false, places: [], error: 'Invalid location or radius' })
+    }
+    const key = [kind, lat, lng, radius].join(':')
+    const stored = cache.get(key)
+    if (stored && Date.now() - stored.time < (stored.data.partial ? 60000 : 900000)) return send(200, stored.data)
+    if (!pending.has(key)) {
+      const request = lookup(kind, lat, lng, radius).then(data => {
+        if (cache.size >= 24) cache.delete(cache.keys().next().value)
+        cache.set(key, { time: Date.now(), data })
+        return data
+      }).finally(() => pending.delete(key))
+      pending.set(key, request)
+    }
+    try {
+      return send(200, await pending.get(key))
+    } catch {
+      if (stored && Date.now() - stored.time < 86400000) return send(200, { ...stored.data, stale: true })
+      return send(503, { success: false, places: [], error: 'Map providers unavailable' })
+    }
+  }
+}
+
+export const nearbyShelters = handler('shelter')
+export const nearbyHospitals = handler('hospital')

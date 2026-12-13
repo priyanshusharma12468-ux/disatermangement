@@ -107,89 +107,61 @@ export default function DisasterMap({ userCoords, geoStatus, onUseMyLocation }) 
   const [hospitals, setHospitals] = useState([]);
   const [facilityStatus, setFacilityStatus] = useState('idle');
 
-  useEffect(() => {
-    setIncidents(workflowApi.getIncidents());
-    setShelters(workflowApi.getShelters().map((s) => ({ ...s, coordinates: s.coordinates })));
-    setHospitals(workflowApi.getHospitals().map((h) => ({ ...h, coordinates: h.coordinates })));
+  const [searchError, setSearchError] = useState('');
+  const center = selectedPlace?.coords || (geoStatus === 'success' ? userCoords : null);
 
-    const unsub = workflowApi.subscribe(() => {
-      setIncidents(workflowApi.getIncidents());
-      setShelters(workflowApi.getShelters().map((s) => ({ ...s, coordinates: s.coordinates })));
-      setHospitals(workflowApi.getHospitals().map((h) => ({ ...h, coordinates: h.coordinates })));
-    });
-    return () => unsub();
+  useEffect(() => {
+    const update = () => setIncidents(workflowApi.getIncidents().filter(item =>
+      Number.isFinite(item.coordinates?.lat) && Number.isFinite(item.coordinates?.lng)));
+    update();
+    return workflowApi.subscribe(update);
   }, []);
 
   useEffect(() => {
-    const center = selectedPlace?.coords || activeCenter;
-    if ((!selectedPlace && geoStatus !== 'success') || !center) return;
     let active = true;
-    setFacilityStatus('loading');
-    Promise.all([
-      workflowApi.fetchNearbyPlaces('shelter', center.lat, center.lng, NEARBY_RADIUS_METERS),
-      workflowApi.fetchNearbyPlaces('hospital', center.lat, center.lng, NEARBY_RADIUS_METERS),
-    ]).then(([shelterData, hospitalData]) => {
-      if (!active) return;
-      setShelters(shelterData.success ? shelterData.places.map((place) => ({ ...place, coordinates: { lat: place.lat, lng: place.lng } })) : []);
-      setHospitals(hospitalData.success ? hospitalData.places.map((place) => ({ ...place, coordinates: { lat: place.lat, lng: place.lng } })) : []);
-      setFacilityStatus(shelterData.success || hospitalData.success ? 'ready' : 'error');
-    }).catch(() => { if (active) setFacilityStatus('error'); });
-    return () => { active = false; };
-  }, [geoStatus, activeCenter.lat, activeCenter.lng, selectedPlace?.coords?.lat, selectedPlace?.coords?.lng]);
-
-  useEffect(() => {
-    if (selectedPlace?.coords) {
-      setActiveCenter(selectedPlace.coords);
-      setActiveCenterName(selectedPlace.name);
-      setFlyTarget(selectedPlace.coords);
-    } else if (geoStatus === 'success' && userCoords) {
-      setActiveCenter(userCoords);
-      setActiveCenterName('Your live location');
-      setFlyTarget(userCoords);
+    setHospitals([]);
+    setShelters([]);
+    if (!center) {
+      setFacilityStatus('idle');
+      setActiveCenterName('Map preview');
+      setCustomPin(null);
+      return;
     }
-  }, [selectedPlace?.coords?.lat, selectedPlace?.coords?.lng, selectedPlace?.name, geoStatus, userCoords?.lat, userCoords?.lng]);
+    setActiveCenter(center);
+    setActiveCenterName(selectedPlace?.name || 'Your live location');
+    setCustomPin(selectedPlace ? center : null);
+    setFlyTarget(center);
+    setFacilityStatus('loading');
+    const load = async (kind, update) => {
+      const result = await workflowApi.fetchNearbyPlaces(kind, center.lat, center.lng, NEARBY_RADIUS_METERS);
+      if (active && result.success) update(result.places.map(p => ({ ...p, coordinates: {lat: p.lat, lng: p.lng} })));
+      return result;
+    };
+    Promise.all([load('shelter', setShelters), load('hospital', setHospitals)]).then(results => {
+      if (!active) return;
+      setFacilityStatus(results.every(r => !r.success) ? 'error' :
+        results.some(r => !r.success || r.partial || r.stale) ? 'partial' : 'ready');
+    });
+    return () => { active = false; };
+  }, [center?.lat, center?.lng, selectedPlace?.name]);
 
   const handleSearchSubmit = async (e) => {
     if (e) e.preventDefault();
     if (!searchQuery.trim()) return;
     setIsSearching(true);
+    setSearchError('');
+    setShowSuggestions(false);
     try {
-      const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(searchQuery)}`);
-      const data = await res.json();
-      if (data && data.length > 0) {
-        const r = data[0];
-        const coords = { lat: parseFloat(r.lat), lng: parseFloat(r.lon) };
-        setActiveCenter(coords);
-        setActiveCenterName(r.display_name.split(',')[0]);
-        setSelectedPlace({ coords, name: r.display_name.split(',')[0] });
-        setCustomPin(coords);
-        setFlyTarget(coords);
-        setShowSuggestions(false);
-      } else {
-        alert(`Location "${searchQuery}" not found.`);
-      }
-    } catch (err) {
-      console.error('Geocoding search failed:', err);
-    } finally {
-      setIsSearching(false);
-    }
-  };
-
-  const handleQueryChange = async (val) => {
-    setSearchQuery(val);
-    if (val.trim().length > 2) {
-      try {
-        const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(val)}&limit=5`);
-        const data = await res.json();
-        setSuggestions(data || []);
-        setShowSuggestions(true);
-      } catch {
-        setSuggestions([]);
-      }
-    } else {
-      setSuggestions([]);
-      setShowSuggestions(false);
-    }
+      const params = new URLSearchParams({ format: 'jsonv2', countrycodes: 'in', q: searchQuery.trim(), limit: 5 });
+      const res = await fetch('https://nominatim.openstreetmap.org/search?' + params, { signal: AbortSignal.timeout(8000) });
+      if (!res.ok) throw new Error();
+      const matches = (await res.json()).filter(p => p.display_name && Number.isFinite(parseFloat(p.lat)) && Number.isFinite(parseFloat(p.lon)));
+      if (!matches.length) setSearchError('No match found. Try a city and state.');
+      else if (matches.length === 1) handleSelectSuggestion(matches[0]);
+      else { setSuggestions(matches); setShowSuggestions(true); }
+    } catch {
+      setSearchError('Search unavailable. Select a point on the map instead.');
+    } finally { setIsSearching(false); }
   };
 
   const handleSelectSuggestion = (item) => {
@@ -224,7 +196,7 @@ export default function DisasterMap({ userCoords, geoStatus, onUseMyLocation }) 
   return (
     <div className="space-y-4">
 
-      <div className="glass-card rounded-3xl overflow-hidden shadow-sm">
+      <div className="relative z-20 rounded-2xl bg-white border border-slate-200 shadow-sm">
         
         <div className="flex flex-col lg:flex-row items-stretch gap-3 p-4">
           <div className="relative flex-1">
@@ -234,9 +206,9 @@ export default function DisasterMap({ userCoords, geoStatus, onUseMyLocation }) 
                 <input
                   type="text"
                   value={searchQuery}
-                  onChange={(e) => handleQueryChange(e.target.value)}
-                  onFocus={() => searchQuery.length > 2 && setShowSuggestions(true)}
-                  placeholder="Search any city, area, pin code or landmark via OpenStreetMap..."
+                  disabled={isSearching}
+                  onChange={e => { setSearchQuery(e.target.value); setShowSuggestions(false); setSearchError(''); }}
+                  placeholder="Search a city, area or PIN code"
                   className="glass-input w-full font-semibold text-xs sm:text-sm pl-10 pr-4 py-3 rounded-2xl focus:outline-none"
                 />
               </div>
@@ -248,6 +220,7 @@ export default function DisasterMap({ userCoords, geoStatus, onUseMyLocation }) 
                 {isSearching ? 'Locating…' : 'Locate'}
               </button>
             </form>
+            {searchError && <p role="status" className="mt-2 text-sm text-amber-800">{searchError}</p>}
 
             {showSuggestions && suggestions.length > 0 && (
               <div className="absolute top-full left-0 right-0 mt-2 glass-dropdown rounded-2xl shadow-2xl p-2 z-50 space-y-0.5 max-h-60 overflow-y-auto">
@@ -361,8 +334,8 @@ export default function DisasterMap({ userCoords, geoStatus, onUseMyLocation }) 
               <MapIcon size={16} />
             </div>
             <div>
-              <h2 className="text-sm font-extrabold text-slate-900">Geospatial Triage Map Canvas</h2>
-              <p className="text-[10px] font-medium text-slate-400">Leaflet Geospatial Layer Engine & OpenStreetMap</p>
+              <h2 className="text-sm font-extrabold text-slate-900">Nearby services & reports</h2>
+              <p className="text-[10px] font-medium text-slate-400">Select a marker for details</p>
             </div>
           </div>
 
@@ -382,7 +355,7 @@ export default function DisasterMap({ userCoords, geoStatus, onUseMyLocation }) 
           </div>
         </div>
 
-        <div className="relative w-full h-[min(72vh,820px)] min-h-[560px] rounded-2xl overflow-hidden border border-slate-200 shadow-sm">
+        <div className="relative w-full h-[min(72vh,820px)] min-h-[390px] rounded-2xl overflow-hidden border border-slate-200 shadow-sm">
           <MapContainer
             center={[activeCenter.lat, activeCenter.lng]}
             zoom={13}
@@ -397,14 +370,14 @@ export default function DisasterMap({ userCoords, geoStatus, onUseMyLocation }) 
             <MapFlyTo targetCoords={flyTarget} />
             <MapClickHandler onMapClick={handleMapClick} />
 
-            <Marker position={[activeCenter.lat, activeCenter.lng]} icon={userIcon}>
+            {!customPin && center && <Marker position={[activeCenter.lat, activeCenter.lng]} icon={userIcon}>
               <Popup>
                 <div className="p-1 text-center text-xs space-y-1">
                   <p className="font-extrabold text-blue-600">📍 Active Center</p>
                   <p className="text-slate-700 font-semibold">{activeCenterName}</p>
                 </div>
               </Popup>
-            </Marker>
+            </Marker>}
 
             {customPin && (
               <Marker position={[customPin.lat, customPin.lng]} icon={pinIcon}>
@@ -433,7 +406,6 @@ export default function DisasterMap({ userCoords, geoStatus, onUseMyLocation }) 
                     </div>
                     <p className="font-extrabold text-slate-900">{inc.title}</p>
                     <p className="text-slate-500 text-[11px]">{inc.location}</p>
-                    <p className="text-slate-700 font-medium pt-1">Assigned: {inc.assignedUnit}</p>
                   </div>
                 </Popup>
               </Marker>
@@ -447,7 +419,7 @@ export default function DisasterMap({ userCoords, geoStatus, onUseMyLocation }) 
               >
                 <Popup>
                   <div className="p-2 space-y-1 text-xs">
-                    <span className="text-[9px] bg-emerald-100 text-emerald-800 font-black px-1.5 py-0.5 rounded">OPEN MAP LISTING</span>
+                    <span className="text-[9px] bg-emerald-100 text-emerald-800 font-black px-1.5 py-0.5 rounded">MAPPED SHELTER</span>
                     <p className="font-extrabold text-slate-900">{shl.name}</p>
                     <p className="text-slate-600">{shl.address || 'Address not listed'}</p>
                     <p className="text-[11px] text-slate-500">Capacity/open status not verified</p>
@@ -475,22 +447,22 @@ export default function DisasterMap({ userCoords, geoStatus, onUseMyLocation }) 
 
           </MapContainer>
 
-          <div className="absolute top-4 left-4 z-20 glass-card text-slate-800 p-3 rounded-2xl shadow-xl text-xs max-w-xs space-y-1 pointer-events-auto">
+          <div className="absolute top-3 right-3 z-10 bg-white/95 text-slate-800 p-3 rounded-2xl shadow-xl text-xs max-w-[65%] sm:max-w-xs space-y-1 pointer-events-none">
             <div className="flex items-center gap-1.5 font-extrabold text-blue-600">
               <CheckCircle2 size={14} className="text-emerald-500" />
-              <span>{geoStatus === 'success' ? 'Live location map' : 'Map preview'}</span>
+              <span>{selectedPlace?.name || (center ? 'Live location map' : 'Map preview')}</span>
             </div>
             <p className="text-[11px] text-slate-500 font-medium">
               Map style: <strong className="text-slate-800 capitalize">{MAP_STYLES[mapStyleKey].name}</strong>
             </p>
             <p className="text-[10px] text-slate-400 font-medium">
-              {facilityStatus === 'loading' ? `Loading mapped places within ${NEARBY_RADIUS_KM} km…` : facilityStatus === 'error' ? 'Nearby map data is unavailable.' : `Showing ${shelters.length} mapped shelters and ${hospitals.length} medical facilities within ${NEARBY_RADIUS_KM} km.`}
+              {facilityStatus === 'idle' ? 'Choose a location to see nearby services.' : facilityStatus === 'partial' ? 'Some results are saved or incomplete.' : facilityStatus === 'loading' ? `Loading mapped places within ${NEARBY_RADIUS_KM} km…` : facilityStatus === 'error' ? 'Nearby map data is unavailable.' : `Showing ${shelters.length} mapped shelters and ${hospitals.length} medical facilities within ${NEARBY_RADIUS_KM} km.`}
             </p>
           </div>
 
-          <div className="absolute bottom-4 left-4 z-20 glass-card-dark text-white text-[11px] font-bold px-3.5 py-2 rounded-xl shadow-lg flex items-center gap-2">
+          <div className="hidden sm:flex absolute bottom-4 left-4 z-10 glass-card-dark text-white text-[11px] font-bold px-3.5 py-2 rounded-xl shadow-lg items-center gap-2">
             <Info size={13} className="text-blue-400" />
-            <span>Click any marker for triage details, or click map to drop a pin</span>
+            <span>Select a marker for details or tap to move the pin</span>
           </div>
 
         </div>

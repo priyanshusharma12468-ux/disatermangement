@@ -14,15 +14,27 @@ export function AuthProvider({ children }) {
 
   const [userCoords, setUserCoords] = useState({ lat: 30.7333, lng: 76.7794 }); 
   const [geoStatus, setGeoStatus] = useState('idle');
-  const [selectedPlace, setSelectedPlace] = useState(null);
-
-  const isAuthority = false;
+  const [selectedPlace, setSelectedPlace] = useState(() => {
+    try {
+      const place = JSON.parse(sessionStorage.getItem('safer_place'));
+      return typeof place?.name === 'string' && Number.isFinite(place.coords?.lat) &&
+        Number.isFinite(place.coords?.lng) ? place : null;
+    } catch { return null; }
+  });
 
   useEffect(() => {
-    requestUserLocation();
+    try {
+      if (selectedPlace) sessionStorage.setItem('safer_place', JSON.stringify(selectedPlace));
+      else sessionStorage.removeItem('safer_place');
+    } catch { /* Location still works in memory. */ }
+  }, [selectedPlace]);
+
+  useEffect(() => {
+    if (!selectedPlace) requestUserLocation();
   }, []);
 
   const requestUserLocation = () => {
+    if (!navigator.geolocation) return setGeoStatus('error');
     if (navigator.geolocation) {
       setGeoStatus('locating');
       navigator.geolocation.getCurrentPosition(

@@ -1,3 +1,3 @@
-import { nearbyShelters } from '../../vite.shelter-api.js'
+import { nearbyShelters } from '../../server/places.js'
 
 export default nearbyShelters
