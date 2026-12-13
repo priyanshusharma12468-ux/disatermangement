@@ -43,6 +43,8 @@ export default function NearbyPlacesPage({ kind }) {
   const visiblePlaces = places.filter(place =>
     [place.name, place.type, place.address].join(' ').toLowerCase().includes(search.trim().toLowerCase()));
   const TitleIcon = isHospital ? Building2 : TentTree;
+  const seasonal = current?.seasonal?.filter(site =>
+    (site.name + ' Chandigarh').toLowerCase().includes(search.trim().toLowerCase()));
 
   return (
     <div className="space-y-6">
@@ -69,13 +71,14 @@ export default function NearbyPlacesPage({ kind }) {
         </div>
         {current?.snapshot ? (
           <p role="status" className="mt-3 text-sm text-slate-600">
-            India directory · {current.snapshot} · Live updates unavailable. Confirm details before travelling.{' '}
-            <a className="underline" href="/hospitals.json" download>Download data</a> ·{' '}
+            {isHospital ? 'India directory' : 'Selected shelter sites'} · {current.snapshot} · Limited coverage. Confirm details before travelling.{' '}
+            <a className="underline" href={isHospital ? '/hospitals.json' : '/shelters.json'} download>Download data</a> ·{' '}
             <a className="underline" href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL</a>
           </p>
         ) : (current?.stale || current?.partial) && <p role="status" className="mt-3 text-sm text-amber-800">{current.stale ? 'Refresh failed. Showing saved results. ' : ''}{current.partial && 'Limited results from Photon while the main map service is unavailable.'}</p>}
       </section>
 
+      {!isHospital && hasActiveLocation && <p className="text-sm text-slate-600">Night shelters may have entry restrictions. Disaster relief, opening hours and vacancies are unconfirmed.</p>}
       {!hasActiveLocation ? (
         <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">
           {geoStatus === 'locating' ? 'Waiting for location permission…' : `Allow location access to find places within ${NEARBY_RADIUS_KM} km of you.`}
@@ -103,7 +106,8 @@ export default function NearbyPlacesPage({ kind }) {
               </div>
               <div className="space-y-2 text-sm text-slate-600">
                 <p className="flex items-start gap-2"><MapPin size={15} className="mt-0.5 shrink-0 text-slate-400" />{place.address || 'Address not listed'}</p>
-                <p className="flex items-center gap-2"><LocateFixed size={15} className="shrink-0 text-slate-400" />{place.distanceKm.toFixed(1)} km away</p>
+                <p className="flex items-center gap-2"><LocateFixed size={15} className="shrink-0 text-slate-400" />{place.distanceKm.toFixed(1)} km away{place.landmarkSource && ' · Approximate landmark'}</p>
+                {place.landmarkSource && <a href={place.landmarkSource} target="_blank" rel="noreferrer" className="text-blue-700 underline">Shelter report · 1 Dec 2026</a>}
                 {expandedPlaceId === place.id && isHospital && <p className="flex items-center gap-2"><Activity size={15} className="shrink-0 text-slate-400" />Bed availability not provided by map data</p>}
                 {expandedPlaceId === place.id && !isHospital && <p className="flex items-center gap-2"><Activity size={15} className="shrink-0 text-slate-400" />{place.type === 'community_centre' ? 'Potential venue · not designated as a shelter' : 'Mapped shelter · current open status not verified'}</p>}
               </div>
@@ -118,6 +122,14 @@ export default function NearbyPlacesPage({ kind }) {
       ) : null}
 
       {hasActiveLocation && visiblePlaces.length > limit && <button className="facility-action mx-auto" onClick={() => setLimit(n => n + 18)}>Show more listings</button>}
+      {!isHospital && !!seasonal?.length && (
+        <details className="rounded-2xl border border-slate-200 bg-white p-5 text-sm text-slate-600">
+          <summary className="cursor-pointer font-semibold text-slate-900">Past winter sites in Chandigarh · {seasonal.length}</summary>
+          <p className="my-3">Temporary sites reported in January 2026. These may have closed. Distances are to the campuses.</p>
+          {seasonal.map(site => <p key={site.name}>{site.name} · {site.distanceKm.toFixed(1)} km</p>)}
+          <a className="mt-3 inline-block text-blue-700 underline" href="https://chdpr.gov.in/press/4020" target="_blank" rel="noreferrer">Chandigarh Administration report</a>
+        </details>
+      )}
       <p className="text-xs text-slate-500">Map data © OpenStreetMap contributors. Listing coverage and contact details may be incomplete. {updatedAt ? `Data snapshot: ${new Date(updatedAt).toLocaleString()}.` : ''} <a className="underline underline-offset-2" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">About this data</a></p>
     </div>
   );

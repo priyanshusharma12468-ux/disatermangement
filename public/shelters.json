@@ -1,0 +1,25 @@
+{
+  "source": "© OpenStreetMap contributors · selected Indian shelters",
+  "license": "https://opendatacommons.org/licenses/odbl/1-0/",
+  "date": "2026-12-13",
+  "rows": [
+    ["way/1018561958",9.2393321,76.7837114,"Disaster Rehabilitation Center","rehabilitation_centre","Chandanappalli"],
+    ["node/8669165842",12.9586134,80.1872722,"Shelter Home for Urban Homeless","homeless_shelter","Chennai"],
+    ["way/1188619727",13.088091,80.2842174,"Shelter for Homeless Men","homeless_shelter","Chennai"],
+    ["node/11662154771",16.500398,80.6336512,"Shelter For Urban Homeless","homeless_shelter","Vijayawada"],
+    ["node/12596310768",24.6926675,78.420471,"Government Night Shelters","night_shelter","Lalitpur"],
+    ["node/10888996379",24.9532184,84.0116231,"Rain Basera","night_shelter","Sasaram"],
+    ["node/12631085834",25.6225694,83.7584547,"Government Night Shelters","night_shelter",""],
+    ["node/13971675956",27.1973667,73.7250005,"Government Homeless Shelter","homeless_shelter",""],
+    ["way/1461500487",28.6180726,77.3096288,"Night Shelter","night_shelter","Delhi"],
+    ["way/129345444",30.7163236,76.7446574,"Sector 43 night shelter","night_shelter","Near ISBT, Sector 43, Chandigarh", "landmark"],
+    ["way/129774342",30.7354368,76.7792464,"Raen Basera · Sector 17","night_shelter","Near ISBT, Sector 17, Chandigarh", "landmark"]
+  ],
+  "landmarkSource": "https://timesofindia.indiatimes.com/city/chandigarh/601-shelter-beds-ready-for-citys-homeless/amp_articleshow/136306040.cms",
+  "seasonalSource": "https://chdpr.gov.in/press/4020",
+  "seasonal": [
+    ["GMCH, Sector 32",30.709111,76.780695],
+    ["GMSH, Sector 16",30.7508839,76.7809054],
+    ["PGIMER, Sector 12",30.7635373,76.7747522]
+  ]
+}

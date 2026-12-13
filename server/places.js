@@ -2,27 +2,40 @@ import { readFileSync } from 'node:fs'
 import { distance, searchDirectory } from '../src/services/hospitalDirectory.js'
 
 let directory
+let shelters
 const cache = new Map()
 const pending = new Map()
 const providers = ['https://overpass-api.de', 'https://overpass.private.coffee']
 const filters = {
   hospital: ['["amenity"~"^(hospital|clinic)$"]', '["healthcare"~"^(hospital|clinic)$"]'],
   shelter: ['["emergency"="shelter"]', '["social_facility"~"^(shelter|homeless_shelter)$"]',
-    '["amenity"="shelter"]["shelter_type"~"^(emergency|disaster|civil_defense)$"]']
+    '["amenity"="shelter"]["shelter_type"~"^(emergency|disaster|civil_defense|cyclone|flood|storm_shelter)$"]',
+    '["amenity"~"^(shelter|social_facility)$"]["name"~"night shelter|rain *basera|cyclone shelter|flood shelter|रैन बसेरा",i]']
 }
 
 async function lookup(kind, lat, lng, radius) {
+  const isShelter = kind === 'shelter'
+  let local
+  if (isShelter) {
+    try {
+      shelters ??= JSON.parse(readFileSync('public/shelters.json', 'utf8'))
+      local = searchDirectory(shelters, lat, lng, radius)
+    } catch (error) {
+      console.warn('Shelter directory unavailable', error.name)
+    }
+  }
   // Indexed bounding boxes narrow the query. Check exact distances below.
   const dy = radius / 110000
   const dx = dy / Math.max(0.001, Math.cos(lat * Math.PI / 180))
   const box = [Math.max(-90, lat-dy), Math.max(-180, lng-dx), Math.min(90, lat+dy), Math.min(180, lng+dx)]
   const selectors = filters[kind].map(filter => `nwr${filter}(${box});`).join('')
   const query = `[out:json][timeout:12];(${selectors});out body center qt;`
-  for (const host of providers) {
+  for (const host of isShelter ? [...providers].reverse() : providers) {
     try {
       const response = await fetch(host + '/api/interpreter', {
         method: 'POST', body: new URLSearchParams({ data: query }),
-        signal: AbortSignal.timeout(kind === 'hospital' ? 4000 : 15000), headers: { Accept: 'application/json' }
+        signal: AbortSignal.timeout(isShelter ? 2500 : 4000),
+        headers: { Accept: 'application/json', 'User-Agent': 'SaferIndia/1.0 (+https://disatermangement-flame.vercel.app/)' }
       })
       if (!response.ok) throw new Error('HTTP ' + response.status)
       const data = await response.json()
@@ -34,8 +47,10 @@ async function lookup(kind, lat, lng, radius) {
         const distanceKm = distance(lat, lng, point)
         if (distanceKm > radius / 1000) continue
         const t = item.tags || {}
+        if (isShelter && !isPublicShelter(t)) continue
         const type = kind === 'hospital' ? ([t.amenity, t.healthcare].includes('hospital') ? 'hospital' : 'clinic')
-          : t.social_facility || 'shelter'
+          : /night shelter|rain *basera|रैन बसेरा/i.test(t.name) ? 'night_shelter'
+          : t.social_facility || 'emergency_shelter'
         places.push({
           id: item.type + '-' + item.id, type, distanceKm, lat: point.lat, lng: point.lon,
           name: t.name || t['name:en'] || 'Unnamed ' + type.replaceAll('_', ' '),
@@ -44,13 +59,14 @@ async function lookup(kind, lat, lng, radius) {
           osmUrl: `https://www.openstreetmap.org/${item.type}/${item.id}`
         })
       }
-      if (kind === 'hospital' && !places.length) break
+      if (!places.length && (kind === 'hospital' || local)) break
       places.sort((a,b) => a.distanceKm - b.distanceKm)
-      return { success: true, places, source: 'OpenStreetMap contributors', updatedAt: data.osm3s?.timestamp_osm_base || null }
+      return { success: true, places, seasonal: local?.seasonal, source: 'OpenStreetMap contributors', updatedAt: data.osm3s?.timestamp_osm_base || null }
     } catch (error) {
       console.warn(kind, host, error.cause?.code || error.name, error.message.slice(0, 100))
     }
   }
+  if (local) return local
   if (kind === 'hospital') {
     let backup
     try {
@@ -87,6 +103,15 @@ async function lookup(kind, lat, lng, radius) {
     if (backup && results.some(r => r.status === 'fulfilled')) return backup
   }
   throw new Error('Map providers unavailable')
+}
+
+function isPublicShelter(tags) {
+  if (['private', 'no'].includes(tags.access)) return false
+  if (tags['social_facility:for'] && !/^(homeless|displaced_people|general_public)$/.test(tags['social_facility:for'])) return false
+  return tags.emergency === 'shelter' || tags.social_facility === 'homeless_shelter' ||
+    /^(emergency|disaster|civil_defense|cyclone|flood|storm_shelter)$/.test(tags.shelter_type) ||
+    /night shelter|rain *basera|रैन बसेरा|cyclone shelter|flood shelter|homeless/i.test(tags.name) ||
+    tags['social_facility:for'] === 'homeless'
 }
 
 function handler(kind) {

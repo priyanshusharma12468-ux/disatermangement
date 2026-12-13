@@ -5,9 +5,9 @@
   "outputDirectory": "dist",
   "functions": {
     "api/hospitals/nearby.js": { "maxDuration": 60, "includeFiles": "public/hospitals.json" },
-    "api/shelters/nearby.js": { "maxDuration": 60 }
+    "api/shelters/nearby.js": { "maxDuration": 15, "includeFiles": "public/shelters.json" }
   },
   "rewrites": [
-    { "source": "/((?!api/|assets/|hospitals[.]json).*)", "destination": "/index.html" }
+    { "source": "/((?!api/|assets/|hospitals[.]json|shelters[.]json).*)", "destination": "/index.html" }
   ]
 }

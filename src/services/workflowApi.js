@@ -299,21 +299,21 @@ class WorkflowAPIService {
   }
 
   async fetchNearbyPlaces(kind, lat, lng, radiusM = NEARBY_RADIUS_METERS) {
+    const resource = kind === 'hospital' ? 'hospitals' : 'shelters';
     try {
-      const resource = kind === 'hospital' ? 'hospitals' : 'shelters';
       const params = new URLSearchParams({ lat, lng, radius: radiusM });
-      const result = await sharedRequest('/api/' + resource + '/nearby?' + params, kind === 'hospital' ? 10000 : 42000);
+      const result = await sharedRequest('/api/' + resource + '/nearby?' + params, kind === 'hospital' ? 10000 : 6500);
       if (!result.success || !Array.isArray(result.places)) throw new Error('Missing listings');
       return result;
     } catch (error) {
       // Static hosts and failed serverless routes can still serve the directory.
-      if (kind === 'hospital' && Number.isFinite(lat) && Number.isFinite(lng) &&
+      if (Number.isFinite(lat) && Number.isFinite(lng) &&
           Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && radiusM > 0 && radiusM <= NEARBY_RADIUS_METERS) {
         try {
-          const directory = await sharedRequest('/hospitals.json', 20000);
+          const directory = await sharedRequest('/' + resource + '.json', kind === 'hospital' ? 20000 : 3000);
           return searchDirectory(directory, lat, lng, radiusM);
         } catch {
-          return { success: false, places: [], error: 'Hospital directory unavailable' };
+          return { success: false, places: [], error: 'Directory unavailable' };
         }
       }
       return { success: false, places: [], error: error.message };

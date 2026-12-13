@@ -419,7 +419,7 @@ export default function DisasterMap({ userCoords, geoStatus, onUseMyLocation }) 
               >
                 <Popup>
                   <div className="p-2 space-y-1 text-xs">
-                    <span className="text-[9px] bg-emerald-100 text-emerald-800 font-black px-1.5 py-0.5 rounded">MAPPED SHELTER</span>
+                    <span className="text-[9px] bg-emerald-100 text-emerald-800 font-black px-1.5 py-0.5 rounded">{shl.landmarkSource ? 'APPROXIMATE LANDMARK' : 'MAPPED SHELTER'}</span>
                     <p className="font-extrabold text-slate-900">{shl.name}</p>
                     <p className="text-slate-600">{shl.address || 'Address not listed'}</p>
                     <p className="text-[11px] text-slate-500">Capacity/open status not verified</p>

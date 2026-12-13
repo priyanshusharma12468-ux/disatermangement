@@ -1,19 +1,45 @@
 // @vitest-environment node
 import { afterEach, expect, it, vi } from 'vitest'
-import { nearbyHospitals } from './places.js'
+import { nearbyHospitals, nearbyShelters } from './places.js'
 import workflowApi from '../src/services/workflowApi.js'
 import { readFileSync } from 'node:fs'
 
 afterEach(() => vi.unstubAllGlobals())
 
-async function request(query) {
+async function request(query, handler = nearbyHospitals) {
   let status, data
-  await nearbyHospitals({ method: 'GET', url: '/api/hospitals/nearby?' + query }, {
+  await handler({ method: 'GET', url: '/nearby?' + query }, {
     writeHead(code) { status = code },
     end(body) { data = JSON.parse(body) },
   })
   return { status, data }
 }
+
+it('returns nearby shelter landmarks during an outage and separates historical sites', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')))
+  const {status, data} = await request('lat=30.48&lng=76.59', nearbyShelters)
+  expect(status).toBe(200)
+  expect(data.places[0].name).toMatch(/Sector 43/)
+  expect(data.places.every(p => p.distanceKm <= 100)).toBe(true)
+  expect(data.seasonal.some(site => site.name.includes('GMCH'))).toBe(true)
+})
+
+it('limits the static shelter fallback to the requested radius', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(new Response('<html/>'))
+    .mockResolvedValueOnce(new Response(readFileSync('public/shelters.json'))))
+  const result = await workflowApi.fetchNearbyPlaces('shelter', 30.48, 76.59, 500)
+  expect(result.success).toBe(true)
+  expect(result.places).toEqual([])
+  expect(result.seasonal).toEqual([])
+})
+
+it('excludes private facilities and ordinary roadside shelters from live results', async () => {
+  const elements = [{access:'private', emergency:'shelter'}, {amenity:'shelter'}, {emergency:'shelter'}]
+    .map((tags,id) => ({id, type:'node', lat:28.61, lon:77.21, tags}))
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({elements})))
+  const {data} = await request('lat=28.61&lng=77.21', nearbyShelters)
+  expect(data.places.map(p=>p.id)).toEqual(['node-2'])
+})
 
 it('finds Neelam Hospital when providers return XML or rate-limit requests', async () => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(new Response('<xml/>'))
