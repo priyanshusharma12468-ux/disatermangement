@@ -1,7 +1,6 @@
 const shelterCache = new Map()
 
-function attach(middlewares) {
-  middlewares.use('/api/shelters/nearby', async (req, res) => {
+export async function nearbyShelters(req, res) {
     const url = new URL(req.url || '/', 'http://localhost')
     const lat = Number(url.searchParams.get('lat'))
     const lng = Number(url.searchParams.get('lng'))
@@ -9,7 +8,7 @@ function attach(middlewares) {
 
     res.setHeader('Content-Type', 'application/json; charset=utf-8')
     res.setHeader('Cache-Control', 'no-store')
-    if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+    if (!url.searchParams.get('lat')?.trim() || !url.searchParams.get('lng')?.trim() || !Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
       res.statusCode = 400
       res.end(JSON.stringify({ success: false, places: [], error: 'A valid map location is required.' }))
       return
@@ -72,7 +71,10 @@ function attach(middlewares) {
     }
     res.end(JSON.stringify({ success: false, places: [], error: 'Nearby shelter data is temporarily unavailable. Retry shortly.' }))
     console.warn('[local shelter API]', lastError?.message || 'upstream unavailable')
-  })
+}
+
+function attach(middlewares) {
+  middlewares.use('/api/shelters/nearby', nearbyShelters)
 }
 
 export default function nearbyShelterApi() {

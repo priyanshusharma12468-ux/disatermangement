@@ -81,6 +81,14 @@ describe('Dashboard Tests', () => {
     expect(navigate).toHaveBeenCalledWith('map');
   });
 
+  it('opens the SOS flow when Emergency SOS is clicked', () => {
+    const openSOS = vi.fn();
+    render(<Dashboard onNavigate={vi.fn()} onOpenSOS={openSOS} geoStatus="idle" />);
+
+    fireEvent.click(screen.getByRole('button', { name: /emergency sos/i }));
+    expect(openSOS).toHaveBeenCalledOnce();
+  });
+
   // Test 3: Check GPS location request
   it('should request location when Use my location is clicked', () => {
     render(

@@ -10,6 +10,7 @@ export default function NearbyPlacesPage({ kind }) {
   const hasActiveLocation = !!selectedPlace?.coords || geoStatus === 'success';
   const activeLocationName = selectedPlace?.name || 'your live location';
   const [places, setPlaces] = useState([]);
+  const [expandedPlaceId, setExpandedPlaceId] = useState(null);
   const [status, setStatus] = useState('idle');
   const [search, setSearch] = useState('');
   const [updatedAt, setUpdatedAt] = useState(null);
@@ -83,10 +84,11 @@ export default function NearbyPlacesPage({ kind }) {
               <div className="space-y-2 text-sm text-slate-600">
                 <p className="flex items-start gap-2"><MapPin size={15} className="mt-0.5 shrink-0 text-slate-400" />{place.address || 'Address not listed'}</p>
                 <p className="flex items-center gap-2"><LocateFixed size={15} className="shrink-0 text-slate-400" />{place.distanceKm.toFixed(1)} km away</p>
-                {isHospital && <p className="flex items-center gap-2"><Activity size={15} className="shrink-0 text-slate-400" />Bed availability not provided by map data</p>}
-                {!isHospital && <p className="flex items-center gap-2"><Activity size={15} className="shrink-0 text-slate-400" />{place.type === 'community_centre' ? 'Potential venue · not designated as a shelter' : 'Mapped shelter · current open status not verified'}</p>}
+                {expandedPlaceId === place.id && isHospital && <p className="flex items-center gap-2"><Activity size={15} className="shrink-0 text-slate-400" />Bed availability not provided by map data</p>}
+                {expandedPlaceId === place.id && !isHospital && <p className="flex items-center gap-2"><Activity size={15} className="shrink-0 text-slate-400" />{place.type === 'community_centre' ? 'Potential venue · not designated as a shelter' : 'Mapped shelter · current open status not verified'}</p>}
               </div>
               <div className="mt-auto flex gap-2 border-t border-slate-100 pt-4">
+                <button type="button" aria-expanded={expandedPlaceId === place.id} onClick={() => setExpandedPlaceId(expandedPlaceId === place.id ? null : place.id)} className="inline-flex items-center rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">{expandedPlaceId === place.id ? 'Hide details' : 'View details'}</button>
                 {place.phone ? <a href={`tel:${place.phone.replace(/[^+\d]/g, '')}`} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"><Phone size={14} /> Call</a> : <span className="rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-500">Phone not listed</span>}
                 <a href={`https://www.google.com/maps/dir/?api=1&destination=${place.lat},${place.lng}`} target="_blank" rel="noreferrer" className="ml-auto inline-flex items-center gap-1.5 rounded-lg bg-slate-950 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800">Directions <ArrowUpRight size={14} /></a>
               </div>
