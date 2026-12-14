@@ -243,14 +243,6 @@ export default function Dashboard({ onNavigate, onOpenSOS, userCoords, geoStatus
               </button>
 
               <button
-                onClick={() => onNavigate('map')}
-                className="flex items-center gap-2 bg-white text-slate-900 font-bold text-xs sm:text-sm px-5 py-3 rounded-2xl shadow-sm transition hover:bg-slate-100 active:scale-95"
-              >
-                <ArrowRight size={16} />
-                <span>Get Started</span>
-              </button>
-
-              <button
                 onClick={() => onNavigate('report')}
                 className="flex items-center gap-2 bg-white/10 hover:bg-white/20 backdrop-blur-md text-white font-bold text-xs sm:text-sm px-4 py-3 rounded-2xl border border-white/20 transition active:scale-95"
               >

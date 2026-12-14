@@ -62,8 +62,8 @@ describe('Dashboard Tests', () => {
     ).toBeInTheDocument();
   });
 
-  // Test 2: Check Get Started button
-  it('should open the map when Get Started is clicked', () => {
+  // Test 2: Check Open Live Map button
+  it('should open the map when Open Live Map is clicked', () => {
     const navigate = vi.fn();
 
     render(
@@ -75,7 +75,7 @@ describe('Dashboard Tests', () => {
     );
 
     fireEvent.click(
-      screen.getByRole('button', { name: /get started/i })
+      screen.getByRole('button', { name: /open live map/i })
     );
 
     expect(navigate).toHaveBeenCalledWith('map');
