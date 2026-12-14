@@ -12,6 +12,7 @@ import {
   CheckCircle2,
   Building2,
   Crosshair,
+  ExternalLink,
 } from 'lucide-react';
 import workflowApi, { NEARBY_RADIUS_KM, NEARBY_RADIUS_METERS } from '../../services/workflowApi';
 import { useAuth } from '../../context/AuthContext';
@@ -418,11 +419,21 @@ export default function DisasterMap({ userCoords, geoStatus, onUseMyLocation }) 
                 icon={shelterIcon}
               >
                 <Popup>
-                  <div className="p-2 space-y-1 text-xs">
+                  <div className="p-2 space-y-1.5 text-xs min-w-[190px]">
                     <span className="text-[9px] bg-emerald-100 text-emerald-800 font-black px-1.5 py-0.5 rounded">{shl.landmarkSource ? 'APPROXIMATE LANDMARK' : 'MAPPED SHELTER'}</span>
                     <p className="font-extrabold text-slate-900">{shl.name}</p>
                     <p className="text-slate-600">{shl.address || 'Address not listed'}</p>
                     <p className="text-[11px] text-slate-500">Capacity/open status not verified</p>
+                    <a
+                      href={`https://www.google.com/maps/dir/?api=1&destination=${shl.coordinates.lat},${shl.coordinates.lng}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-1.5 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] transition"
+                    >
+                      <Navigation size={12} />
+                      <span>Navigate</span>
+                      <ExternalLink size={10} />
+                    </a>
                   </div>
                 </Popup>
               </Marker>
@@ -435,11 +446,21 @@ export default function DisasterMap({ userCoords, geoStatus, onUseMyLocation }) 
                 icon={hospitalIcon}
               >
                 <Popup>
-                  <div className="p-2 space-y-1 text-xs">
+                  <div className="p-2 space-y-1.5 text-xs min-w-[190px]">
                     <span className="text-[9px] bg-blue-100 text-blue-800 font-black px-1.5 py-0.5 rounded">MEDICAL LISTING</span>
                     <p className="font-extrabold text-slate-900">{hsp.name}</p>
                     <p className="text-blue-600 font-bold">{hsp.address || 'Address not listed'}</p>
                     <p className="text-slate-500 text-[11px]">Bed availability not provided</p>
+                    <a
+                      href={`https://www.google.com/maps/dir/?api=1&destination=${hsp.coordinates.lat},${hsp.coordinates.lng}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-1.5 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-[11px] transition"
+                    >
+                      <Navigation size={12} />
+                      <span>Navigate</span>
+                      <ExternalLink size={10} />
+                    </a>
                   </div>
                 </Popup>
               </Marker>
