@@ -1,22 +1,41 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  Flame, 
-  Search, 
-  Filter, 
-  Volume2, 
-  VolumeX, 
-  Share2, 
-  Clock, 
-  MapPin, 
-  ShieldAlert, 
-  Radio, 
-  RefreshCw, 
+import {
+  Flame,
+  Search,
+  Volume2,
+  VolumeX,
+  Share2,
+  Clock,
+  MapPin,
+  ShieldAlert,
+  Radio,
+  RefreshCw,
   CheckCircle,
-  ChevronRight
+  ChevronRight,
+  Globe,
+  Wind,
+  CloudRain,
+  Activity,
+  Navigation,
 } from 'lucide-react';
 import workflowApi from '../../services/workflowApi';
+import { useAuth } from '../../context/AuthContext';
+
+const INDIA_HUBS = [
+  { name: 'Delhi', state: 'Delhi NCR', lat: 28.6139, lng: 77.209 },
+  { name: 'Mumbai', state: 'Maharashtra', lat: 19.076, lng: 72.8777 },
+  { name: 'Chandigarh', state: 'Punjab / HR', lat: 30.7333, lng: 76.7794 },
+  { name: 'Chennai', state: 'Tamil Nadu', lat: 13.0827, lng: 80.2707 },
+  { name: 'Kolkata', state: 'West Bengal', lat: 22.5726, lng: 88.3639 },
+  { name: 'Bengaluru', state: 'Karnataka', lat: 12.9716, lng: 77.5946 },
+  { name: 'Hyderabad', state: 'Telangana', lat: 17.385, lng: 78.4867 },
+  { name: 'Ahmedabad', state: 'Gujarat', lat: 23.0225, lng: 72.5714 },
+  { name: 'Shimla', state: 'Himachal', lat: 31.1048, lng: 77.1734 },
+  { name: 'Guwahati', state: 'Assam', lat: 26.1445, lng: 91.7362 },
+];
 
 export default function AlertsPage({ onNavigate }) {
+  const { setSelectedPlace } = useAuth();
   const [alerts, setAlerts] = useState([]);
   const [usgsAlerts, setUsgsAlerts] = useState([]);
   const [loadingUsgs, setLoadingUsgs] = useState(false);
@@ -27,6 +46,69 @@ export default function AlertsPage({ onNavigate }) {
   const [activeSiren, setActiveSiren] = useState(null);
   const [selectedAlert, setSelectedAlert] = useState(null);
   const [copiedId, setCopiedId] = useState(null);
+
+  const [selectedHub, setSelectedHub] = useState(INDIA_HUBS[0]);
+  const [hubWeather, setHubWeather] = useState(null);
+  const [hubQuakes, setHubQuakes] = useState(null);
+  const [loadingHub, setLoadingHub] = useState(false);
+  const [indiaSearch, setIndiaSearch] = useState('');
+  const [indiaSearchError, setIndiaSearchError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    setLoadingHub(true);
+    setHubWeather(null);
+    setHubQuakes(null);
+    Promise.all([
+      workflowApi.fetchRealWeather(selectedHub.lat, selectedHub.lng).then((w) => {
+        if (active) setHubWeather(w);
+      }),
+      workflowApi.fetchNearbyEarthquakes(selectedHub.lat, selectedHub.lng, 100).then((q) => {
+        if (active) setHubQuakes(q);
+      }),
+    ]).finally(() => {
+      if (active) setLoadingHub(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, [selectedHub]);
+
+  const handleIndiaCitySearch = async (e) => {
+    e.preventDefault();
+    if (!indiaSearch.trim()) return;
+    setIndiaSearchError('');
+    setLoadingHub(true);
+    try {
+      const params = new URLSearchParams({
+        format: 'jsonv2',
+        limit: '1',
+        countrycodes: 'in',
+        q: indiaSearch.trim(),
+      });
+      const res = await fetch(`https://nominatim.openstreetmap.org/search?${params}`, {
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!res.ok) throw new Error('Search unavailable');
+      const [result] = await res.json();
+      if (!result) {
+        setIndiaSearchError('No matching Indian city or town found.');
+        setLoadingHub(false);
+        return;
+      }
+      const parts = result.display_name.split(',').map((s) => s.trim());
+      setSelectedHub({
+        name: parts[0] || indiaSearch.trim(),
+        state: parts[1] || 'India',
+        lat: Number(result.lat),
+        lng: Number(result.lon),
+      });
+      setIndiaSearch('');
+    } catch {
+      setIndiaSearchError('Location search failed. Try again.');
+      setLoadingHub(false);
+    }
+  };
 
   useEffect(() => {
     setAlerts(workflowApi.getAlerts());
@@ -163,6 +245,131 @@ export default function AlertsPage({ onNavigate }) {
               </button>
             ))}
           </div>
+        </div>
+      </div>
+
+      {/* ALL-INDIA LOCATION MONITOR BOX */}
+      <div className="glass-card rounded-3xl p-5 sm:p-6 space-y-4 border border-slate-200/80">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-2xl bg-blue-50 text-blue-700 flex items-center justify-center shrink-0">
+              <Globe size={18} />
+            </div>
+            <div>
+              <h2 className="text-sm sm:text-base font-black text-slate-900 tracking-tight">
+                All-India Location Monitor
+              </h2>
+              <p className="text-xs text-slate-500 font-medium">
+                Check live weather, rainfall, wind &amp; seismic activity for any city across India
+              </p>
+            </div>
+          </div>
+
+          <form onSubmit={handleIndiaCitySearch} className="flex items-center gap-2 w-full lg:w-80">
+            <input
+              type="text"
+              value={indiaSearch}
+              onChange={(e) => setIndiaSearch(e.target.value)}
+              placeholder="Search any Indian city (e.g., Jaipur, Pune)..."
+              className="flex-1 px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+            />
+            <button
+              type="submit"
+              className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition shrink-0"
+            >
+              Check
+            </button>
+          </form>
+        </div>
+
+        {indiaSearchError && (
+          <p className="text-xs font-semibold text-red-600">{indiaSearchError}</p>
+        )}
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {INDIA_HUBS.map((hub) => {
+            const active = selectedHub.name === hub.name;
+            return (
+              <button
+                key={hub.name}
+                type="button"
+                onClick={() => setSelectedHub(hub)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition ${
+                  active
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                }`}
+              >
+                {hub.name}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <MapPin size={15} className="text-blue-600" />
+              <h3 className="text-base font-black text-slate-900">
+                {selectedHub.name}, {selectedHub.state}
+              </h3>
+            </div>
+            <p className="text-xs text-slate-500 font-medium">
+              {loadingHub
+                ? 'Loading live conditions & USGS seismic data…'
+                : hubWeather?.success
+                ? `${hubWeather.condition || 'Live conditions'} · Wind ${hubWeather.wind} · 24h Rain ${hubWeather.forecastRain} mm`
+                : 'Weather telemetry unavailable for this location.'}
+            </p>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+            <div className="bg-slate-50 border border-slate-200/80 rounded-xl px-3 py-2">
+              <span className="text-[10px] font-bold text-slate-400 uppercase block">Temp</span>
+              <span className="font-black text-slate-900 text-sm">
+                {hubWeather?.success ? `${hubWeather.temp}°C` : '—'}
+              </span>
+            </div>
+            <div className="bg-slate-50 border border-slate-200/80 rounded-xl px-3 py-2">
+              <span className="text-[10px] font-bold text-slate-400 uppercase flex items-center gap-1">
+                <CloudRain size={10} /> Rain
+              </span>
+              <span className="font-black text-slate-900 text-sm">
+                {hubWeather?.success ? `${hubWeather.precipitationProbability}%` : '—'}
+              </span>
+            </div>
+            <div className="bg-slate-50 border border-slate-200/80 rounded-xl px-3 py-2">
+              <span className="text-[10px] font-bold text-slate-400 uppercase flex items-center gap-1">
+                <Wind size={10} /> Wind
+              </span>
+              <span className="font-black text-slate-900 text-sm">
+                {hubWeather?.success ? hubWeather.wind : '—'}
+              </span>
+            </div>
+            <div className="bg-slate-50 border border-slate-200/80 rounded-xl px-3 py-2">
+              <span className="text-[10px] font-bold text-slate-400 uppercase flex items-center gap-1">
+                <Activity size={10} /> Quakes (100km)
+              </span>
+              <span className="font-black text-slate-900 text-sm">
+                {hubQuakes?.success ? `${hubQuakes.count} events` : '—'}
+              </span>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedPlace({
+                name: `${selectedHub.name}, ${selectedHub.state}`,
+                coords: { lat: selectedHub.lat, lng: selectedHub.lng },
+              });
+              onNavigate?.('risk-score');
+            }}
+            className="shrink-0 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold transition"
+          >
+            <Navigation size={13} />
+            <span>View Full Outlook</span>
+          </button>
         </div>
       </div>
 
