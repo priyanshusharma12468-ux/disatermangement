@@ -332,19 +332,19 @@ export default function LiveIncidentsSection({ onNavigate }) {
                   </div>
                 </div>
 
-                {/* Card Footer: Read, Reach, Directions, Share */}
+                {/* Card Footer: Read (New Tab), Reach, Share */}
                 <div className="px-4 pl-5 py-3 bg-slate-50/70 border-t border-slate-100 flex items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setSelectedId(inc.id);
-                    }}
+                  <a
+                    href={`/incidents/${inc.id}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={(e) => e.stopPropagation()}
                     className="flex items-center gap-1 text-[11px] font-extrabold text-slate-700 hover:text-slate-950 px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 transition"
                   >
                     <Eye size={13} />
                     <span>Read</span>
-                  </button>
+                    <ExternalLink size={10} />
+                  </a>
 
                   <a
                     href={getDirectionsUrl(inc)}

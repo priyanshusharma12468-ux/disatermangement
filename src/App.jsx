@@ -16,6 +16,7 @@ import SafetyGuidesPage from './components/resources/SafetyGuidesPage';
 import AboutPage from './components/about/AboutPage';
 import EmergencySOSView from './components/sos/EmergencySOSView';
 import AuthPage from './components/auth/AuthPage';
+import IncidentDetailPage from './components/incidents/IncidentDetailPage';
 
 import RiskScorePage from './components/risk/RiskScorePage';
 import ActivityPage from './components/activity/ActivityPage';
@@ -83,6 +84,7 @@ export default function App() {
 
         <Route path="activity" element={<RequireAuth><ActivityPage onNavigate={onNavigate} onOpenSOS={handleOpenSOS} /></RequireAuth>} />
         <Route path="sos" element={<RequireAuth><EmergencySOSView /></RequireAuth>} />
+        <Route path="incidents/:id" element={<IncidentDetailPage />} />
 
         <Route path="about" element={<AboutPage onNavigate={onNavigate} />} />
         <Route path="login" element={<AuthPage />} />
