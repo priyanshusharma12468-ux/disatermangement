@@ -37,6 +37,8 @@ const saveStoredSOS = (list) => {
 export default function EmergencySOSView({ isModal = false, onClose }) {
   const [emergencyType, setEmergencyType] = useState('Disaster');
   const [holdingProgress, setHoldingProgress] = useState(0);
+  const [liveCoords, setLiveCoords] = useState(null);
+  const [copiedLink, setCopiedLink] = useState(false);
 
   const [activeSOS, setActiveSOS] = useState(() => {
     const list = getStoredSOS();
@@ -44,6 +46,37 @@ export default function EmergencySOSView({ isModal = false, onClose }) {
   });
 
   const intervalRef = useRef(null);
+
+  const detectGPS = () => {
+    if (!navigator?.geolocation) return;
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setLiveCoords({
+          lat: Number(pos.coords.latitude.toFixed(5)),
+          lng: Number(pos.coords.longitude.toFixed(5)),
+        });
+      },
+      () => {}
+    );
+  };
+
+  const handleShareLocation = async () => {
+    const coordsText = liveCoords
+      ? `https://maps.google.com/?q=${liveCoords.lat},${liveCoords.lng}`
+      : 'Emergency SOS Location — Please call 112';
+    const message = `🚨 EMERGENCY SOS (${emergencyType})\n${coordsText}`;
+    if (navigator?.share) {
+      try {
+        await navigator.share({ title: 'Emergency SOS Location', text: message });
+        return;
+      } catch {}
+    }
+    try {
+      await navigator.clipboard.writeText(message);
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 2500);
+    } catch {}
+  };
 
   const startHolding = () => {
     if (activeSOS) return;
@@ -69,8 +102,8 @@ export default function EmergencySOSView({ isModal = false, onClose }) {
     const newSOS = {
       id: `SOS-${Math.floor(1000 + Math.random() * 9000)}`,
       type: emergencyType,
-      location: 'Location not shared',
-      coordinates: null,
+      location: liveCoords ? `GPS ${liveCoords.lat}, ${liveCoords.lng}` : 'Local Device Request',
+      coordinates: liveCoords,
       timestamp: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
       status: 'ACTIVE'
     };
@@ -95,21 +128,29 @@ export default function EmergencySOSView({ isModal = false, onClose }) {
   return (
     <div className={`space-y-5 ${isModal ? 'p-4 sm:p-6' : 'max-w-5xl mx-auto'}`}>
 
-      <div className="bg-slate-950 rounded-2xl sm:rounded-3xl p-5 sm:p-7 text-white shadow-lg relative overflow-hidden">
-        <div className="absolute right-0 top-0 translate-x-12 -translate-y-12 w-64 h-64 bg-red-500/10 rounded-full blur-2xl pointer-events-none" />
+      <div className="bg-gradient-to-br from-slate-950 via-slate-900 to-red-950 rounded-3xl p-6 sm:p-8 text-white shadow-xl relative overflow-hidden border border-slate-800">
+        <div className="absolute right-0 top-0 translate-x-12 -translate-y-12 w-72 h-72 bg-red-500/20 rounded-full blur-3xl pointer-events-none" />
 
-        <div className="relative z-10 space-y-2.5">
-          <div className="flex items-center justify-between gap-3">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 text-white/80 text-xs font-semibold tracking-wide">
-              <Siren size={14} className="text-red-300" />
+        <div className="relative z-10 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-red-500/20 border border-red-400/30 text-red-200 text-xs font-bold tracking-wide">
+              <Siren size={14} className="text-red-400 animate-pulse" />
               <span>Emergency assistance</span>
             </div>
 
             <div className="flex items-center gap-2">
-              <div className="hidden sm:flex items-center gap-1.5 text-xs font-bold text-red-100 bg-red-950/30 px-3 py-1 rounded-full">
-                <Radio size={13} className="animate-pulse text-emerald-300" />
-                <span>Location shared only with your permission</span>
-              </div>
+              <button
+                type="button"
+                onClick={detectGPS}
+                className="flex items-center gap-1.5 text-xs font-bold text-emerald-200 bg-emerald-950/60 hover:bg-emerald-900/70 border border-emerald-500/30 px-3.5 py-1.5 rounded-full transition"
+              >
+                <Radio size={13} className="animate-pulse text-emerald-400" />
+                <span>
+                  {liveCoords
+                    ? `GPS Locked (${liveCoords.lat}, ${liveCoords.lng})`
+                    : 'Detect Live GPS'}
+                </span>
+              </button>
               {onClose && (
                 <button
                   type="button"
@@ -123,13 +164,23 @@ export default function EmergencySOSView({ isModal = false, onClose }) {
             </div>
           </div>
 
-          <div>
-            <h1 className="text-xl sm:text-3xl font-black tracking-tight">
-              Get emergency help
-            </h1>
-            <p className="text-xs sm:text-sm text-red-100 font-medium max-w-2xl leading-relaxed mt-1">
-              Records your SOS request on this device with live GPS coordinates. For immediate emergency dispatch, call 112.
-            </p>
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+            <div>
+              <h1 className="text-2xl sm:text-4xl font-black tracking-tight">
+                Get emergency help
+              </h1>
+              <p className="text-xs sm:text-sm text-slate-300 font-medium max-w-2xl leading-relaxed mt-1.5">
+                Records your SOS request on this device with live GPS coordinates. For immediate emergency dispatch, call 112.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleShareLocation}
+              className="shrink-0 inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-white/10 hover:bg-white/20 border border-white/20 text-xs font-bold text-white transition"
+            >
+              {copiedLink ? <Check size={14} className="text-emerald-400" /> : <Share2 size={14} />}
+              <span>{copiedLink ? 'SOS Link Copied!' : 'Share SOS Location'}</span>
+            </button>
           </div>
         </div>
       </div>

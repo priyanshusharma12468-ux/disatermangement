@@ -1,10 +1,8 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { Compass, Home, Map, Siren } from 'lucide-react';
-import { useAlerts } from '../../context/AlertsContext';
 
 export default function NotFoundPage() {
-  const { openSOS } = useAlerts();
 
   return (
     <div className="min-h-[60vh] flex flex-col items-center justify-center text-center px-4 py-12 animate-fade-up">
@@ -41,13 +39,13 @@ export default function NotFoundPage() {
           <span>Open Live Map</span>
         </Link>
 
-        <button
-          onClick={openSOS}
+        <Link
+          to="/sos"
           className="px-5 py-3 rounded-2xl bg-gradient-to-r from-red-600 to-rose-600 text-white font-bold text-xs flex items-center gap-2 shadow-sm transition"
         >
           <Siren size={15} />
           <span>Emergency SOS</span>
-        </button>
+        </Link>
       </div>
     </div>
   );

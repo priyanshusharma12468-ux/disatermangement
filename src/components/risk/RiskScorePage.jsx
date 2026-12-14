@@ -1,7 +1,20 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Activity, CloudRain, ExternalLink, LocateFixed, MapPin, RefreshCw, Sun, Wind } from 'lucide-react';
+import {
+  Activity,
+  CloudRain,
+  ExternalLink,
+  Flame,
+  MapPin,
+  Mountain,
+  RefreshCw,
+  Sun,
+  Tornado,
+  Waves,
+  Wind,
+} from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import workflowApi from '../../services/workflowApi';
+import { INCIDENTS_STORAGE_KEY } from '../../store/slices/incidentsSlice';
 
 export default function RiskScorePage({ userCoords, geoStatus, onUseMyLocation }) {
   const [weather, setWeather] = useState(null);
@@ -26,6 +39,96 @@ export default function RiskScorePage({ userCoords, geoStatus, onUseMyLocation }
     return () => { active = false; };
   }, [location?.lat, location?.lng, revision]);
   const newest = earthquakes?.features?.[0];
+
+  const localIncidents = useMemo(() => {
+    try {
+      const raw = localStorage.getItem(INCIDENTS_STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }, [revision]);
+
+  const windKmh = parseFloat(String(weather?.wind || '0').replace(/[^\d.]/g, '')) || 0;
+  const rainMm = Number(weather?.forecastRain || 0);
+  const rainChance = Number(weather?.precipitationProbability || 0);
+  const tempC = Number(weather?.temp || 0);
+
+  const hazardEvents = useMemo(() => {
+    const countByCat = (cats) =>
+      localIncidents.filter((inc) => cats.includes(inc.category)).length;
+
+    const floodReports = countByCat(['Flood']);
+    const stormReports = countByCat(['Storm']);
+    const landslideReports = countByCat(['Landslide', 'Structural Collapse']);
+    const fireReports = countByCat(['Fire']);
+
+    return [
+      {
+        id: 'flood',
+        title: 'Floods & Waterlogging',
+        subtitle: '24h rainfall forecast & local reports',
+        icon: Waves,
+        iconBg: 'bg-blue-50 text-blue-700',
+        count: floodReports,
+        unit: floodReports === 1 ? 'report' : 'reports',
+        status:
+          rainMm >= 35 || rainChance >= 75 || floodReports > 0
+            ? { label: 'Elevated Risk', style: 'bg-amber-50 text-amber-800 border-amber-200' }
+            : { label: 'Normal Conditions', style: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
+        detail: weather?.success
+          ? `Forecast rain: ${rainMm} mm (${rainChance}% chance). ${floodReports} local flood report(s) saved.`
+          : 'Waiting for weather telemetry.',
+      },
+      {
+        id: 'tornado',
+        title: 'Tornado, Cyclone & High Winds',
+        subtitle: 'Surface wind speed & storm reports',
+        icon: Tornado,
+        iconBg: 'bg-cyan-50 text-cyan-700',
+        count: stormReports,
+        unit: stormReports === 1 ? 'report' : 'reports',
+        status:
+          windKmh >= 45 || stormReports > 0
+            ? { label: 'Wind Advisory', style: 'bg-amber-50 text-amber-800 border-amber-200' }
+            : { label: 'Calm / Moderate', style: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
+        detail: weather?.success
+          ? `Current wind: ${weather.wind}. ${stormReports} local storm/wind report(s) saved.`
+          : 'Waiting for wind telemetry.',
+      },
+      {
+        id: 'landslide',
+        title: 'Landslides & Structural',
+        subtitle: 'Slope saturation & ground reports',
+        icon: Mountain,
+        iconBg: 'bg-stone-100 text-stone-700',
+        count: landslideReports,
+        unit: landslideReports === 1 ? 'report' : 'reports',
+        status:
+          rainMm >= 50 || landslideReports > 0
+            ? { label: 'Caution', style: 'bg-amber-50 text-amber-800 border-amber-200' }
+            : { label: 'No Active Events', style: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
+        detail: `${landslideReports} local landslide or structural report(s) saved in this area.`,
+      },
+      {
+        id: 'fire',
+        title: 'Fire & Heatwave Hazards',
+        subtitle: 'Ambient heat & local fire reports',
+        icon: Flame,
+        iconBg: 'bg-red-50 text-red-700',
+        count: fireReports,
+        unit: fireReports === 1 ? 'report' : 'reports',
+        status:
+          tempC >= 40 || fireReports > 0
+            ? { label: 'High Alert', style: 'bg-red-50 text-red-700 border-red-200' }
+            : { label: 'Normal Conditions', style: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
+        detail: weather?.success
+          ? `Current temperature: ${weather.temp}°C (feels like ${weather.feelsLike}°C). ${fireReports} fire report(s) saved.`
+          : `${fireReports} local fire report(s) saved.`,
+      },
+    ];
+  }, [localIncidents, weather, windKmh, rainMm, rainChance, tempC]);
 
   return (
     <div className="space-y-6">
@@ -64,6 +167,46 @@ export default function RiskScorePage({ userCoords, geoStatus, onUseMyLocation }
               </> : <p className="mt-6 rounded-xl bg-slate-50 p-4 text-sm text-slate-600">{!earthquakes ? 'Loading earthquake records…' : 'USGS unavailable. Refresh to try again.'}</p>}
             </section>
           </div>
+
+          <section className="space-y-3">
+            <div>
+              <h2 className="text-lg font-extrabold text-slate-950 tracking-tight">All Hazard Events Breakdown</h2>
+              <p className="text-xs text-slate-500">Separate live tracking for floods, tornadoes/cyclones, landslides, and fire hazards</p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {hazardEvents.map((ev) => {
+                const Icon = ev.icon;
+                return (
+                  <div key={ev.id} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm flex flex-col justify-between space-y-4">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-3">
+                        <span className={`rounded-xl p-2.5 shrink-0 ${ev.iconBg}`}>
+                          <Icon size={20} />
+                        </span>
+                        <div>
+                          <h3 className="font-bold text-sm text-slate-950">{ev.title}</h3>
+                          <p className="text-[11px] text-slate-500">{ev.subtitle}</p>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div>
+                      <p className="text-3xl font-bold tracking-tight text-slate-950">
+                        {ev.count}
+                        <span className="ml-1.5 text-sm font-semibold text-slate-500">{ev.unit}</span>
+                      </p>
+                    </div>
+
+                    <div className={`rounded-xl border px-3 py-2 text-xs font-semibold ${ev.status.style}`}>
+                      {ev.status.label}
+                    </div>
+
+                    <p className="text-xs text-slate-600 leading-relaxed">{ev.detail}</p>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs leading-relaxed text-slate-600">This view reports the data available from the listed sources. It does not calculate an official composite danger score or replace directions from emergency services.</div>
         </>
       )}

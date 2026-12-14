@@ -2,19 +2,17 @@ import React from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { Home, Map, Flame, Siren, Radio, PhoneCall } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { useAlerts } from '../../context/AlertsContext';
 
 export default function BottomNav() {
   const navigate = useNavigate();
   const { currentUser } = useAuth();
-  const { openSOS } = useAlerts();
 
   const handleSOSClick = () => {
     if (!currentUser) {
       navigate('/login', { state: { from: { pathname: '/sos' } } });
       return;
     }
-    openSOS();
+    navigate('/sos');
   };
 
   const items = [

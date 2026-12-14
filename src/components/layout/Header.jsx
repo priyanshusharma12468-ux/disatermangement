@@ -287,7 +287,7 @@ export default function Header() {
                 if (!currentUser) {
                   navigate('/login', { state: { from: { pathname: '/sos' } } });
                 } else {
-                  openSOS();
+                  navigate('/sos');
                 }
               }}
               className="h-9 px-3.5 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-700 hover:to-rose-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-sm shadow-red-500/25 active:scale-95 transition"

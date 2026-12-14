@@ -21,12 +21,10 @@ import RiskScorePage from './components/risk/RiskScorePage';
 import ActivityPage from './components/activity/ActivityPage';
 
 import { useAuth } from './context/AuthContext';
-import { useAlerts } from './context/AlertsContext';
 
 export default function App() {
   const navigate = useNavigate();
   const { currentUser, userCoords, geoStatus, requestUserLocation } = useAuth();
-  const { openSOS } = useAlerts();
 
   const onNavigate = (tab) => {
     const routes = {
@@ -59,7 +57,7 @@ export default function App() {
       navigate('/login', { state: { from: { pathname: '/sos' } } });
       return;
     }
-    openSOS();
+    navigate('/sos');
   };
 
   return (
