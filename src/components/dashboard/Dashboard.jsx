@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import workflowApi, { NEARBY_RADIUS_METERS } from '../../services/workflowApi';
 import { useAuth } from '../../context/AuthContext';
+import LiveIncidentsSection from '../incidents/LiveIncidentsSection';
 
 function InlineIMDWeatherWidget({ userCoords, geoStatus, liveWeather, refresh, loading }) {
   const { selectedPlace, setSelectedPlace, requestUserLocation } = useAuth();
@@ -272,7 +273,7 @@ export default function Dashboard({ onNavigate, onOpenSOS, userCoords, geoStatus
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
 
         <div
-          onClick={() => onNavigate('alerts')}
+          onClick={() => document.getElementById('live-incidents-section')?.scrollIntoView({ behavior: 'smooth' })}
           className="glass-stat bg-white border border-slate-200 text-slate-900 p-5 rounded-2xl shadow-sm cursor-pointer group relative overflow-hidden"
         >
           <div className="w-10 h-10 rounded-xl bg-red-50 text-red-700 flex items-center justify-center mb-4">
@@ -386,6 +387,8 @@ export default function Dashboard({ onNavigate, onOpenSOS, userCoords, geoStatus
 
         </div>
       </div>
+
+      <LiveIncidentsSection onNavigate={onNavigate} />
 
       <div className="space-y-3">
         <div className="flex items-center justify-between">

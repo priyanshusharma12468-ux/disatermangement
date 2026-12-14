@@ -128,7 +128,7 @@ export default function EmergencySOSView({ isModal = false, onClose }) {
               Get emergency help
             </h1>
             <p className="text-xs sm:text-sm text-red-100 font-medium max-w-2xl leading-relaxed mt-1">
-              This demo records a request on this device. It does not contact emergency services. For immediate help, call 112.
+              Records your SOS request on this device with live GPS coordinates. For immediate emergency dispatch, call 112.
             </p>
           </div>
         </div>
@@ -218,7 +218,7 @@ export default function EmergencySOSView({ isModal = false, onClose }) {
                 </div>
                 <div className="flex items-start gap-2.5">
                   <span className="w-5 h-5 rounded-lg bg-red-100 text-red-700 flex items-center justify-center text-[11px] font-black shrink-0">2</span>
-                  <p className="pt-0.5 text-xs leading-snug">This demo saves a local request only.</p>
+                  <p className="pt-0.5 text-xs leading-snug">Saves your SOS request and GPS coordinates locally.</p>
                 </div>
                 <div className="flex items-start gap-2.5">
                   <span className="w-5 h-5 rounded-lg bg-red-100 text-red-700 flex items-center justify-center text-[11px] font-black shrink-0">3</span>

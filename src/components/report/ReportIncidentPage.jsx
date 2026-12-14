@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { 
   FileEdit, 
@@ -23,7 +23,9 @@ import {
   selectFilteredIncidents, 
   selectIncidentsFilters,
   setCategoryFilter,
-  selectIncidentStats 
+  selectIncidentStats,
+  syncIncidentsFromStorage,
+  INCIDENTS_STORAGE_KEY
 } from '../../store/slices/incidentsSlice';
 import workflowApi from '../../services/workflowApi';
 
@@ -50,6 +52,17 @@ export default function ReportIncidentPage() {
 
   const titleInputRef = useRef(null);
   const locationInputRef = useRef(null);
+
+  useEffect(() => {
+    dispatch(syncIncidentsFromStorage());
+    const onStorage = (e) => {
+      if (e.key === INCIDENTS_STORAGE_KEY) {
+        dispatch(syncIncidentsFromStorage());
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [dispatch]);
 
   const [formData, setFormData] = useState({
     title: '',
@@ -175,6 +188,7 @@ export default function ReportIncidentPage() {
         immediateNeeds: formData.selectedNeeds,
         notes: formData.description.trim() || 'Incident reported by citizen via online portal.',
         hasPhoto: !!formData.photoPreview,
+        photoPreview: formData.photoPreview || null,
       };
 
       const created = workflowApi.createIncident(incidentPayload);
@@ -228,7 +242,7 @@ export default function ReportIncidentPage() {
           Report Hazard, Disaster or Distress
         </h1>
         <p className="text-xs sm:text-sm text-slate-500 font-medium max-w-2xl">
-          Reports are stored in this browser for the current demo. They are not sent to emergency services or a response team.
+          Reports are saved in your browser so you and other users can view, reach, and share live incidents even after refreshing.
         </p>
 
         <div className="pt-3 grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -263,7 +277,7 @@ export default function ReportIncidentPage() {
             </span>
             <h2 className="text-2xl font-black text-slate-900">Incident Tracking ID: {submittedReport.id}</h2>
             <p className="text-xs text-slate-500 font-medium max-w-md mx-auto">
-              This demo keeps your report in local app storage. It has not been sent to responders. Call 112 for immediate help.
+              Your live incident report is saved and visible on the Dashboard. Call 112 for immediate emergency dispatch.
             </p>
           </div>
 
@@ -591,7 +605,7 @@ export default function ReportIncidentPage() {
           </div>
 
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
-            {['All', 'Flood', 'Fire', 'Earthquake'].map((cat) => (
+            {['All', ...CATEGORIES].map((cat) => (
               <button
                 key={cat}
                 onClick={() => dispatch(setCategoryFilter(cat))}

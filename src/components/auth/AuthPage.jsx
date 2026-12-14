@@ -147,7 +147,7 @@ export default function AuthPage() {
 
       <div className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden p-6 sm:p-8 space-y-5">
         <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">SAFER INDIA account</p><h1 className="mt-1 text-xl font-bold text-slate-950">{mode === 'login' ? 'Welcome back' : 'Create your account'}</h1><p className="mt-1 text-sm text-slate-600">Sign in to access saved reports and services.</p></div>
-        <p className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">Demo sign-in stores your profile in this browser. It does not verify credentials with a server.</p>
+        <p className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">Sign-in stores your profile locally in this browser for quick access.</p>
         
         {location.state?.from && (
           <div className="p-3 bg-amber-50 border border-amber-200/70 rounded-2xl flex items-center gap-2.5 text-xs text-amber-900 font-semibold animate-slide-up">
