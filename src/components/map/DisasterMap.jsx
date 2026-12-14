@@ -428,7 +428,7 @@ export default function DisasterMap({ userCoords, geoStatus, onUseMyLocation }) 
                       href={`https://www.google.com/maps/dir/?api=1&destination=${shl.coordinates.lat},${shl.coordinates.lng}`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="mt-1.5 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] transition"
+                      className="mt-1.5 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 !text-white no-underline font-bold text-[11px] transition"
                     >
                       <Navigation size={12} />
                       <span>Navigate</span>
@@ -455,7 +455,7 @@ export default function DisasterMap({ userCoords, geoStatus, onUseMyLocation }) 
                       href={`https://www.google.com/maps/dir/?api=1&destination=${hsp.coordinates.lat},${hsp.coordinates.lng}`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="mt-1.5 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-[11px] transition"
+                      className="mt-1.5 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 !text-white no-underline font-bold text-[11px] transition"
                     >
                       <Navigation size={12} />
                       <span>Navigate</span>
